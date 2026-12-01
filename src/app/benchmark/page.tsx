@@ -350,8 +350,8 @@ export default function BenchmarkPage() {
               <RefreshCw className={`w-3.5 h-3.5 ${verifyingGitHub ? 'animate-spin' : ''}`} />
               <span>
                 {loadingAllJournalShards
-                  ? `Verifying Shards Live from GitHub (${combinedVerifications.length}/20)...`
-                  : 'Verify All 20 Shards Live Direct from GitHub Raw'}
+                  ? `Verifying Shards Live from GitHub (${combinedVerifications.length}/22)...`
+                  : 'Verify All 22 Shards Live Direct from GitHub Raw'}
               </span>
             </button>
           </div>
@@ -385,7 +385,7 @@ export default function BenchmarkPage() {
             <p className="text-[11px] text-[var(--cw-ink-2)] leading-relaxed">
               {cloudResult?.manifest
                 ? `${cloudResult.manifest.shardCount} SHA-256 gzip shards (${(cloudResult.manifest.gzipBytes / 1048576).toFixed(2)} MB total) hydrated into the browser Tier-A FNV-1a inverted index for Rabin-Karp Winnowing and colinear 2-gram patchwriting alignment.`
-                : '14 SHA-256 gzip shards hydrated directly from GitHub Raw into the browser Tier-A FNV-1a inverted index.'}
+                : '16 SHA-256 gzip shards hydrated directly from GitHub Raw into the browser Tier-A FNV-1a inverted index.'}
             </p>
           </div>
 
@@ -394,14 +394,56 @@ export default function BenchmarkPage() {
               Layer 3 · Browser-Direct Scholarly APIs
             </div>
             <div className="text-sm font-bold text-[var(--cw-ink)]">
-              10 Live CORS APIs (260M+ Works)
+              13 Live CORS APIs (300M+ Works)
             </div>
             <p className="text-[11px] text-[var(--cw-ink-2)] leading-relaxed">
-              Direct browser queries to OpenAlex, Crossref, DataCite, PubMed, DOAJ, HAL, PLOS, and
-              Wikipedia EN/ID with zero Vercel Active CPU overhead.
+              Direct browser queries to OpenAlex, Crossref, OpenAIRE Graph, Europe PMC, DataCite,
+              PubMed, DOAJ, HAL, PLOS, Wikipedia EN/ID, and Wikibooks EN/ID with zero Vercel
+              Active CPU overhead.
             </p>
           </div>
         </div>
+
+        {/* Verified Multi-Region Coverage Breakdown */}
+        {journalsManifest?.regionalCoverage && (
+          <div className="space-y-2">
+            <div className="cw-mono text-[11px] font-bold uppercase text-[var(--cw-ink-3)]">
+              Verified Multi-Region Coverage Inside GitHub World Venue Shards
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+              {(
+                [
+                  'global',
+                  'europe',
+                  'indonesia',
+                  'unitedStates',
+                  'india',
+                  'china',
+                  'bangladesh',
+                ] as const
+              ).map((key) => {
+                const stat = journalsManifest.regionalCoverage?.[key];
+                if (!stat) return null;
+                return (
+                  <div
+                    key={key}
+                    className="p-3 rounded-[8px] border border-[var(--cw-rule)] bg-[var(--cw-paper)] space-y-0.5"
+                  >
+                    <div className="cw-mono text-[10px] font-semibold uppercase text-[var(--cw-ink-3)] truncate">
+                      {stat.label}
+                    </div>
+                    <div className="cw-mono text-base font-bold text-[var(--cw-ink)]">
+                      {stat.venues.toLocaleString()}
+                    </div>
+                    <div className="cw-mono text-[10px] text-[var(--cw-corpus-ink)]">
+                      {(stat.worksCount / 1_000_000).toFixed(stat.worksCount >= 1_000_000 ? 2 : 3)}M works
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Live Cryptographic SHA-256 Verification Tiles */}
         {combinedVerifications.length > 0 && (
@@ -692,8 +734,9 @@ export default function BenchmarkPage() {
               </h2>
             </div>
             <p className="text-xs text-[var(--cw-ink-3)]">
-              Harvested from Crossref, DOAJ, PLOS, HAL Open Archive, DataCite, ACM/IEEE/arXiv,
-              Garuda/ETD, and Wikipedia EN/ID across {cloudResult?.manifest?.shardCount ?? 14} gzip-L9 shards.
+              Harvested from Crossref, DOAJ, Europe PMC, OpenAIRE Graph, PLOS, HAL Open Archive,
+              DataCite, ACM/IEEE/arXiv, Garuda/ETD, and Wikipedia EN/ID across{' '}
+              {cloudResult?.manifest?.shardCount ?? 16} gzip-L9 shards.
             </p>
           </div>
 

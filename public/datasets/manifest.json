@@ -1,14 +1,14 @@
 {
-  "version": "5.0",
-  "generatedAt": "2026-11-28T06:31:29.000Z",
-  "totalReferences": 35000,
-  "shardCount": 14,
+  "version": "6.0",
+  "generatedAt": "2026-12-01T13:01:42.000Z",
+  "totalReferences": 40000,
+  "shardCount": 16,
   "categories": {
-    "publications": 32399,
+    "publications": 37390,
     "internet": 169,
-    "student_papers": 2432
+    "student_papers": 2441
   },
-  "repositoriesCount": 34,
+  "repositoriesCount": 41,
   "repositories": [
     "ACM Digital Library / Crossref",
     "IEEE Xplore / OpenAlex",
@@ -43,11 +43,18 @@
     "Crossref Global Journal Registry",
     "Crossref Conference & Seminar Proceedings",
     "HAL Proceedings & Seminars",
-    "HAL Theses & Dissertations (CNRS)"
+    "HAL Theses & Dissertations (CNRS)",
+    "Garuda / Crossref Indonesia",
+    "DOAJ / Garuda Indonesia",
+    "Crossref / China Regional Index",
+    "Europe PMC / China Index",
+    "Europe PMC Open Access (43M+)",
+    "DOAJ Multi-Region Open Access",
+    "OpenAIRE Graph v2 (Europe & Global)"
   ],
-  "rawBytes": 32313407,
-  "gzipBytes": 10907941,
-  "compressionRatioPercent": 66.2,
+  "rawBytes": 37390179,
+  "gzipBytes": 12594702,
+  "compressionRatioPercent": 66.3,
   "federatedLiveRegistries": [
     {
       "name": "OpenAlex Global Scholarly Graph",
@@ -80,6 +87,14 @@
     {
       "name": "Wikipedia EN / ID & Wikibooks Live",
       "coverage": "7M+ encyclopedic articles"
+    },
+    {
+      "name": "Europe PMC Open Access",
+      "coverage": "43M+ works"
+    },
+    {
+      "name": "OpenAIRE Research Graph v2",
+      "coverage": "180M+ products"
     }
   ],
   "githubManifestUrl": "https://raw.githubusercontent.com/bryankwandou/citeward/feat/citeward-mvp/public/datasets/manifest.json",
@@ -223,6 +238,26 @@
       "sha256": "c9ada5a5d6087443901ced293cf6cb804c61a805178fe10b7b55ff784dd61393",
       "cdnPath": "/datasets/shards/shard-14.min.json.gz",
       "githubRawUrl": "https://raw.githubusercontent.com/bryankwandou/citeward/feat/citeward-mvp/public/datasets/shards/shard-14.min.json.gz"
+    },
+    {
+      "shard": 15,
+      "file": "shard-15.min.json.gz",
+      "count": 2500,
+      "rawBytes": 2553740,
+      "gzipBytes": 847916,
+      "sha256": "879ebab1505c15c6a67bf4bac467300fb9caa70349c8b2a974101ca84636c9b7",
+      "cdnPath": "/datasets/shards/shard-15.min.json.gz",
+      "githubRawUrl": "https://raw.githubusercontent.com/bryankwandou/citeward/feat/citeward-mvp/public/datasets/shards/shard-15.min.json.gz"
+    },
+    {
+      "shard": 16,
+      "file": "shard-16.min.json.gz",
+      "count": 2500,
+      "rawBytes": 2523032,
+      "gzipBytes": 838845,
+      "sha256": "142070123f04a5fa70293f1c8559310570c7d059342369c46268689650242ceb",
+      "cdnPath": "/datasets/shards/shard-16.min.json.gz",
+      "githubRawUrl": "https://raw.githubusercontent.com/bryankwandou/citeward/feat/citeward-mvp/public/datasets/shards/shard-16.min.json.gz"
     }
   ]
 }

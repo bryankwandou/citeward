@@ -255,9 +255,9 @@ export function FeedbackStudio() {
         let cursor = 0;
         const pump = () => {
           if (!active) return;
-          cursor = prewarmInvertedIndexChunk(res.sources, cursor, 1500);
+          cursor = prewarmInvertedIndexChunk(res.sources, cursor, 300);
           if (cursor < res.sources.length) {
-            setTimeout(pump, 8);
+            setTimeout(pump, 16);
           } else {
             setCloudSources(res.sources);
           }
@@ -295,6 +295,28 @@ export function FeedbackStudio() {
       excludedSourceIds
     );
   }, [text, exclusions, cloudSources, customSources, extraFetchedSources, excludedSourceIds]);
+
+  // Sync uploaded Inbox row metrics cleanly with the memoized audit (zero duplicate synchronous passes)
+  useEffect(() => {
+    setUploadedInboxItems((prev) => {
+      const idx = prev.findIndex((item) => item.id === selectedSampleId);
+      if (idx === -1) return prev;
+      const cur = prev[idx];
+      if (
+        cur.simPct === audit.overallSimilarityPercent &&
+        cur.aiPct === audit.stylometry.overallAiPercent
+      ) {
+        return prev;
+      }
+      const next = [...prev];
+      next[idx] = {
+        ...cur,
+        simPct: audit.overallSimilarityPercent,
+        aiPct: audit.stylometry.overallAiPercent,
+      };
+      return next;
+    });
+  }, [selectedSampleId, audit.overallSimilarityPercent, audit.stylometry.overallAiPercent]);
 
   const bandStyle = getTurnitinBandStyle(audit.overallSimilarityPercent);
   const manipFlags = useMemo(() => scanDocumentManipulations(text), [text]);
@@ -525,18 +547,7 @@ export function FeedbackStudio() {
       setExtraFetchedSources([]);
       setLiveStats(null);
 
-      // Compute quick client-side audit for Inbox row (0ms Vercel CPU)
-      const quickAudit = runManuscriptAudit(
-        parsed.text,
-        {
-          excludeQuotes: true,
-          excludeBibliography: true,
-          minWordMatch: 8,
-          minPercentMatch: 0,
-        },
-        cloudSources
-      );
-
+      // Insert Inbox item immediately without blocking main thread; useMemo audit syncs exact scores
       setUploadedInboxItems((prev) => [
         {
           id: newId,
@@ -545,8 +556,8 @@ export function FeedbackStudio() {
           author: newAuthor,
           course: `Uploaded ${String(parsed.fileType).toUpperCase()}`,
           text: parsed.text,
-          simPct: quickAudit.overallSimilarityPercent,
-          aiPct: quickAudit.stylometry.overallAiPercent,
+          simPct: 0,
+          aiPct: 0,
           words: parsed.wordCount,
         },
         ...prev,
@@ -561,7 +572,7 @@ export function FeedbackStudio() {
       });
       setViewerLayer('similarity');
 
-      // Automatically trigger zero-CPU browser-direct multi-chapter + Daftar Pustaka live scan in background
+      // Automatically trigger zero-CPU browser-direct 13-API multi-chapter + Daftar Pustaka live scan in background
       setScanningWeb(true);
       fetchLiveSourcesDirectlyFromBrowser(parsed.text)
         .then((direct) => {
@@ -573,23 +584,6 @@ export function FeedbackStudio() {
             doisResolved: direct.doisResolved,
             urlsResolved: 0,
           });
-          const liveAudit = runManuscriptAudit(
-            parsed!.text,
-            {
-              excludeQuotes: true,
-              excludeBibliography: true,
-              minWordMatch: 8,
-              minPercentMatch: 0,
-            },
-            [...cloudSources, ...direct.sources]
-          );
-          setUploadedInboxItems((prev) =>
-            prev.map((item) =>
-              item.id === newId
-                ? { ...item, simPct: liveAudit.overallSimilarityPercent }
-                : item
-            )
-          );
         })
         .catch(() => {})
         .finally(() => {
@@ -937,7 +931,7 @@ export function FeedbackStudio() {
               className="cw-btn-ghost text-xs !py-2 !px-3"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${scanningWeb ? 'animate-spin' : ''}`} />
-              <span>{scanningWeb ? 'Scanning APIs...' : 'Scan 11 Live APIs'}</span>
+              <span>{scanningWeb ? 'Scanning APIs...' : 'Scan 13 Live APIs'}</span>
             </button>
 
             <button
@@ -1166,6 +1160,90 @@ export function FeedbackStudio() {
               </div>
             ) : (
               <div className="p-6 sm:p-10 bg-[var(--cw-paper)] min-h-[680px] text-[15px] leading-[1.85] text-[var(--cw-ink)] whitespace-pre-wrap break-words">
+                {viewerLayer === 'similarity' &&
+                  selectedSourceRank !== null &&
+                  (() => {
+                    const activeSource = audit.sources.find(
+                      (s) => s.rank === selectedSourceRank
+                    );
+                    if (!activeSource) return null;
+                    const st = SERIES_STYLES[activeSource.colorIndex] || SERIES_STYLES[1];
+                    const pWords =
+                      sourceViewMode === 'primary'
+                        ? activeSource.primaryMatchedWords
+                        : activeSource.matchedWords;
+                    const pPct =
+                      sourceViewMode === 'primary'
+                        ? activeSource.primarySimilarityPercent
+                        : activeSource.similarityPercent;
+                    const formattedPct =
+                      pWords === 0 ? '0%' : pPct < 1 ? '<1%' : `${Math.round(pPct)}%`;
+                    const catLabel =
+                      activeSource.source.category === 'internet'
+                        ? 'Internet Source'
+                        : activeSource.source.category === 'student_papers'
+                          ? 'Student Papers'
+                          : 'Publications';
+                    return (
+                      <div className="mb-6 p-4 rounded-[8px] border border-[var(--cw-signal)] bg-[var(--cw-raised)] shadow-[var(--cw-e1)] whitespace-normal space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span
+                              className={`cw-mono text-[11px] font-bold px-2 py-0.5 rounded-[4px] shrink-0 ${st.badge}`}
+                            >
+                              #{activeSource.rank}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[var(--cw-ink)] leading-snug">
+                                {activeSource.source.title}
+                              </div>
+                              <div className="cw-mono text-[11px] text-[var(--cw-ink-3)] mt-0.5">
+                                {catLabel} &middot; {activeSource.source.repository} &middot;{' '}
+                                {activeSource.source.year} &middot; {formattedPct} ({pWords}w)
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2.5 shrink-0 cw-mono text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExcludedSourceIds((prev) =>
+                                  prev.includes(activeSource.source.id)
+                                    ? prev
+                                    : [...prev, activeSource.source.id]
+                                );
+                                setSelectedSourceRank(null);
+                              }}
+                              className="font-semibold text-[var(--cw-bad)] hover:underline cursor-pointer"
+                            >
+                              Exclude Source
+                            </button>
+                            <a
+                              href={activeSource.source.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold text-[var(--cw-signal-ink)] hover:underline"
+                            >
+                              <span>Open Source</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedSourceRank(null)}
+                              className="px-2 py-0.5 rounded border border-[var(--cw-rule-2)] text-[var(--cw-ink-2)] hover:text-[var(--cw-ink)] cursor-pointer"
+                            >
+                              Close
+                            </button>
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-[5px] bg-[var(--cw-sunken)] border border-[var(--cw-rule)] text-[11px] text-[var(--cw-ink-2)] leading-relaxed">
+                          {activeSource.source.text.slice(0, 320)}
+                          {activeSource.source.text.length > 320 ? '...' : ''}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                 {viewerLayer === 'ai' &&
                   (audit.stylometry.qualifyingAiWords < 300 ||
                     audit.stylometry.overallAiPercent < 20) &&
@@ -1421,6 +1499,70 @@ export function FeedbackStudio() {
                   </div>
                 </div>
 
+                {/* Quick Turnitin Filter Presets */}
+                <div className="flex flex-wrap items-center gap-1.5 cw-mono text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExclusions((prev) => ({
+                        ...prev,
+                        excludeQuotes: false,
+                        excludeBibliography: false,
+                        minWordMatch: 8,
+                        minPercentMatch: 0,
+                      }))
+                    }
+                    className={`px-2 py-1 rounded-[4px] border cursor-pointer transition-colors ${!exclusions.excludeQuotes &&
+                      !exclusions.excludeBibliography &&
+                      (exclusions.minPercentMatch ?? 0) === 0
+                      ? 'border-[var(--cw-signal)] bg-[var(--cw-signal-wash)] text-[var(--cw-signal-ink)] font-semibold'
+                      : 'border-[var(--cw-rule)] bg-[var(--cw-paper)] text-[var(--cw-ink-2)] hover:border-[var(--cw-rule-2)]'
+                      }`}
+                  >
+                    Raw Unfiltered ({audit.rawSimilarityPercent.toFixed(1)}%)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExclusions((prev) => ({
+                        ...prev,
+                        excludeQuotes: true,
+                        excludeBibliography: true,
+                        minWordMatch: 8,
+                        minPercentMatch: 0,
+                      }))
+                    }
+                    className={`px-2 py-1 rounded-[4px] border cursor-pointer transition-colors ${exclusions.excludeQuotes &&
+                      exclusions.excludeBibliography &&
+                      (exclusions.minPercentMatch ?? 0) === 0
+                      ? 'border-[var(--cw-signal)] bg-[var(--cw-signal-wash)] text-[var(--cw-signal-ink)] font-semibold'
+                      : 'border-[var(--cw-rule)] bg-[var(--cw-paper)] text-[var(--cw-ink-2)] hover:border-[var(--cw-rule-2)]'
+                      }`}
+                  >
+                    Exclude Quotes + Bib
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExclusions((prev) => ({
+                        ...prev,
+                        excludeQuotes: true,
+                        excludeBibliography: true,
+                        minWordMatch: 8,
+                        minPercentMatch: 1,
+                      }))
+                    }
+                    className={`px-2 py-1 rounded-[4px] border cursor-pointer transition-colors ${exclusions.excludeQuotes &&
+                      exclusions.excludeBibliography &&
+                      (exclusions.minPercentMatch ?? 0) === 1
+                      ? 'border-[var(--cw-signal)] bg-[var(--cw-signal-wash)] text-[var(--cw-signal-ink)] font-semibold'
+                      : 'border-[var(--cw-rule)] bg-[var(--cw-paper)] text-[var(--cw-ink-2)] hover:border-[var(--cw-rule-2)]'
+                      }`}
+                  >
+                    Exclude &lt;1%
+                  </button>
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div
                     role="group"
@@ -1525,7 +1667,7 @@ export function FeedbackStudio() {
                     </div>
                     <p className="text-xs text-[var(--cw-ink-3)] leading-relaxed">
                       Zero runs met the active threshold across open scholarly APIs and loaded
-                      references. Click &ldquo;Scan 11 Live APIs&rdquo; or upload a reference
+                      references. Click &ldquo;Scan 13 Live APIs&rdquo; or upload a reference
                       .PDF/.DOCX above to compare directly.
                     </p>
                   </div>
@@ -1542,8 +1684,12 @@ export function FeedbackStudio() {
                         sourceViewMode === 'primary'
                           ? item.primaryMatchedWords
                           : item.matchedWords;
-                      const roundedItemPct =
-                        displayWords === 0 ? 0 : Math.max(1, Math.round(displayPct));
+                      const formattedSourcePct =
+                        displayWords === 0
+                          ? '0%'
+                          : displayPct < 1
+                            ? '<1%'
+                            : `${Math.round(displayPct)}%`;
 
                       return (
                         <div
@@ -1587,7 +1733,7 @@ export function FeedbackStudio() {
                             </div>
                             <div className="text-right shrink-0">
                               <div className="cw-mono text-sm font-bold text-[var(--cw-ink)]">
-                                {roundedItemPct}%
+                                {formattedSourcePct}
                               </div>
                               <div className="cw-mono text-[10px] text-[var(--cw-ink-3)]">
                                 {displayWords}w ({displayPct}%)
@@ -1763,6 +1909,12 @@ export function FeedbackStudio() {
                     Live Set-Union Calculation Proof
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
+                    <span>Submission ID:</span>
+                    <span className="font-semibold text-[var(--cw-ink)]">
+                      trn:oid:::citeward:{audit.documentHashSha256.slice(0, 10)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[var(--cw-ink-2)]">
                     <span>Matched Unique Words (M):</span>
                     <span className="font-bold text-[var(--cw-ink)]">{audit.matchedWords}</span>
                   </div>
@@ -1774,6 +1926,12 @@ export function FeedbackStudio() {
                     <span>Ratio (M / D * 100):</span>
                     <span className="font-bold text-[var(--cw-corpus-ink)]">
                       {audit.overallSimilarityPercent.toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[var(--cw-ink-2)]">
+                    <span>Raw Unfiltered Score:</span>
+                    <span className="font-semibold text-[var(--cw-ink)]">
+                      {audit.rawSimilarityPercent.toFixed(1)}%
                     </span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)] border-t border-[var(--cw-rule)] pt-1.5">
@@ -1849,6 +2007,18 @@ export function FeedbackStudio() {
                           </div>
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {worldJournalsManifest?.regionalCoverage && (
+                    <div className="pt-2 border-t border-[var(--cw-rule)] cw-mono text-[10px] text-[var(--cw-ink-3)] leading-relaxed">
+                      Indexed Regions:{' '}
+                      {(['europe', 'indonesia', 'unitedStates', 'india', 'china', 'bangladesh'] as const)
+                        .map((k) => {
+                          const r = worldJournalsManifest.regionalCoverage?.[k];
+                          return r ? `${r.label} ${r.venues.toLocaleString()}` : null;
+                        })
+                        .filter(Boolean)
+                        .join(' · ')}
                     </div>
                   )}
                 </div>

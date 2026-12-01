@@ -65,8 +65,8 @@ export default function HomePage() {
     : '100%';
   const abstractCountLabel = corpusManifest
     ? corpusManifest.totalReferences.toLocaleString()
-    : '35,000';
-  const abstractShardCount = corpusManifest ? corpusManifest.shardCount : 14;
+    : '40,000';
+  const abstractShardCount = corpusManifest ? corpusManifest.shardCount : 16;
 
   // 100% Real live calculation via runManuscriptAudit on Sample 01 against all 500 global references
   const livePreviewAudit = useMemo(() => {
@@ -123,7 +123,7 @@ export default function HomePage() {
               Upload a .PDF or .DOCX parsed 100% inside your browser, verify against{' '}
               {venueCountLabel} worldwide journals and conference venues plus{' '}
               {abstractCountLabel} SHA-256-verified full-abstract shards fetched straight from
-              GitHub and 10 live federated scholarly APIs at zero Vercel Active CPU overhead.
+              GitHub and 13 live federated scholarly APIs at zero Vercel Active CPU overhead.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -303,7 +303,9 @@ export default function HomePage() {
                       <span className="cw-mono text-sm font-bold text-[var(--cw-ink)] shrink-0">
                         {src.primaryMatchedWords === 0
                           ? '0%'
-                          : `${Math.max(1, Math.round(src.primarySimilarityPercent))}%`}
+                          : src.primarySimilarityPercent < 1
+                            ? '<1%'
+                            : `${Math.round(src.primarySimilarityPercent)}%`}
                       </span>
                     </div>
                   ))}

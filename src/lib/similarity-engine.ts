@@ -594,7 +594,9 @@ function alignSourceSpans(
   precomputedDocFp?: WinnowFingerprint[],
   precomputedSigDoc?: Uint32Array,
   precomputedDocTrigrams?: string[],
-  precomputedDocBigrams?: string[]
+  precomputedDocBigrams?: string[],
+  precomputedBoundaryPrefix?: Int32Array,
+  allowPureBigramChain = true
 ): { spans: MatchSpan[]; winnowOverlap: number; jaccard: number } {
   const srcIdx = getSourceIndex(source);
   const { srcTokens, srcShingleSet, srcTrigramPos, srcBigramPos } = srcIdx;
@@ -625,8 +627,11 @@ function alignSourceSpans(
     }
   }
 
-  // Fast skip if neither 3-grams nor at least 3 source bigrams appear in the document
+  // Fast skip if neither 3-grams nor a valid proximity bigram chain exist
   if (trigramHits === 0) {
+    if (!allowPureBigramChain) {
+      return { spans: [], winnowOverlap: 0, jaccard: 0 };
+    }
     let bigramHits = 0;
     for (let i = 0; i <= docTokens.length - 2; i++) {
       const bKey = precomputedDocBigrams
@@ -642,10 +647,11 @@ function alignSourceSpans(
     }
   }
 
-  // Helper: check if a sentence boundary exists between two tokens.
-  // Inside bibliography/reference blocks, break on newlines or [N] entries.
-  // In body prose, ignore single soft PDF line wraps without sentence punctuation so 1.5x/2.0x spaced PDFs match intact across lines.
+  // O(1) precomputed boundary lookup when available, otherwise slice check
   const hasSentenceBoundary = (idxA: number, idxB: number): boolean => {
+    if (precomputedBoundaryPrefix && idxA >= 0 && idxB < precomputedBoundaryPrefix.length) {
+      return precomputedBoundaryPrefix[idxB] > precomputedBoundaryPrefix[idxA];
+    }
     const between = docText.slice(docTokens[idxA].end, docTokens[idxB].start);
     if (docTokens[idxA].inBibliography && docTokens[idxB].inBibliography) {
       return /[\r\n]|\[\s*\d+\s*\]/.test(between);
@@ -1301,8 +1307,8 @@ export function evaluateStylometry(text: string): StylometricReport {
         : 0;
 
     const rawProb =
-      14 +
-      (inUniformBand ? 16 : 0) +
+      8 +
+      (inUniformBand ? (effectiveCv < 0.24 ? 14 : 6) : 0) +
       lowBurstinessPenalty +
       markerScore +
       abstractAcademicPenalty +
@@ -1567,67 +1573,139 @@ export function runManuscriptAudit(
     docBigrams.push(`${docTokens[i].word} ${docTokens[i + 1].word}`);
   }
 
-  // Ensure every source in combinedCorpus is registered in the Tier-A FNV-1a inverted index once,
-  // then pre-filter candidates in O(L_doc) across 30,000+ sources
-  const activeSidToSource = new Map<number, CorpusSource>();
-  for (const source of combinedCorpus) {
-    const sid = registerSourceInInvertedIndex(source);
-    activeSidToSource.set(sid, source);
+  // Precompute O(1) adjacent sentence boundary prefix sums once per document
+  const boundaryPrefix = new Int32Array(docTokens.length);
+  for (let i = 0; i < docTokens.length - 1; i++) {
+    const tA = docTokens[i];
+    const tB = docTokens[i + 1];
+    const between = cleanText.slice(tA.end, tB.start);
+    let isBound = false;
+    if (tA.inBibliography && tB.inBibliography) {
+      isBound = /[\r\n]|\[\s*\d+\s*\]/.test(between);
+    } else if (
+      /[.!?;]|\[\s*\d+\s*\]/.test(between) ||
+      (/^\d+$/.test(tA.word) && cleanText[tA.start - 1] === '[' && cleanText[tA.end] === ']')
+    ) {
+      isBound = true;
+    } else if (/\r?\n\s*\r?\n/.test(between)) {
+      const prevTail = cleanText.slice(Math.max(0, tA.start), tA.end + 2);
+      const nextRaw = tB.raw || '';
+      const endsWithStopOrColon = /[.!?;:"”)]$/.test(prevTail.trim());
+      const startsHeadingLike =
+        /^(?:BAB|CHAPTER|SECTION|ABSTRACT|ABSTRAK|DAFTAR|REFERENCES|LAMPIRAN|APPENDIX|\d+(?:\.\d+)+)$/i.test(
+          nextRaw
+        ) || (nextRaw.length >= 3 && nextRaw === nextRaw.toUpperCase() && /[A-Z]/.test(nextRaw));
+      isBound = endsWithStopOrColon || startsHeadingLike;
+    }
+    boundaryPrefix[i + 1] = boundaryPrefix[i] + (isBound ? 1 : 0);
   }
 
-  const candidateSidSet = new Set<number>();
-  const seenDocTriHashes = new Set<number>();
-  for (let i = 0; i <= docTokens.length - 3; i++) {
-    const h3 = fnv1aWordTriple(
-      docTokens[i].word,
-      docTokens[i + 1].word,
-      docTokens[i + 2].word
-    );
-    if (seenDocTriHashes.has(h3)) continue;
-    seenDocTriHashes.add(h3);
-    const bucket = GLOBAL_TRIGRAM_HASH_TO_SIDS.get(h3);
-    if (bucket) {
+  // Ensure every source in combinedCorpus is registered in the Tier-A FNV-1a inverted index once,
+  // then pre-filter candidates using proximity-windowed dense typed arrays (O(L_doc))
+  const sidsForCorpus: number[] = new Array(combinedCorpus.length);
+  for (let i = 0; i < combinedCorpus.length; i++) {
+    sidsForCorpus[i] = registerSourceInInvertedIndex(combinedCorpus[i]);
+  }
+  const numSids = SID_TO_SOURCE_KEY.length;
+  const activeSourcesBySid: Array<CorpusSource | undefined> = new Array(numSids);
+  for (let i = 0; i < combinedCorpus.length; i++) {
+    activeSourcesBySid[sidsForCorpus[i]] = combinedCorpus[i];
+  }
+
+  const minRequiredWords = exclusions.minWordMatch > 0 ? exclusions.minWordMatch : 3;
+  const candidateAdded = new Uint8Array(numSids);
+  const candidateAllowPureBigram = new Uint8Array(numSids);
+  const candidateSids: number[] = [];
+
+  if (minRequiredWords < 6) {
+    const seenDocTriHashes = new Set<number>();
+    for (let i = 0; i <= docTokens.length - 3; i++) {
+      const h3 = fnv1aWordTriple(
+        docTokens[i].word,
+        docTokens[i + 1].word,
+        docTokens[i + 2].word
+      );
+      if (seenDocTriHashes.has(h3)) continue;
+      seenDocTriHashes.add(h3);
+      const bucket = GLOBAL_TRIGRAM_HASH_TO_SIDS.get(h3);
+      if (bucket) {
+        for (let b = 0; b < bucket.length; b++) {
+          const sid = bucket[b];
+          if (!candidateAdded[sid] && activeSourcesBySid[sid] !== undefined) {
+            candidateAdded[sid] = 1;
+            candidateSids.push(sid);
+          }
+        }
+      }
+    }
+  } else {
+    const lastTriPos = new Int32Array(numSids).fill(-1000);
+    const triStreak = new Uint16Array(numSids);
+    const isLongDoc = docTokens.length > 1500;
+    for (let i = 0; i <= docTokens.length - 3; i++) {
+      const h3 = fnv1aWordTriple(
+        docTokens[i].word,
+        docTokens[i + 1].word,
+        docTokens[i + 2].word
+      );
+      const bucket = GLOBAL_TRIGRAM_HASH_TO_SIDS.get(h3);
+      if (!bucket) continue;
+      if (isLongDoc && bucket.length > 900) continue;
       for (let b = 0; b < bucket.length; b++) {
         const sid = bucket[b];
-        if (activeSidToSource.has(sid)) {
-          candidateSidSet.add(sid);
+        if (candidateAdded[sid] || activeSourcesBySid[sid] === undefined) continue;
+        if (i > lastTriPos[sid]) {
+          if (i - lastTriPos[sid] <= 10) {
+            triStreak[sid]++;
+          } else {
+            triStreak[sid] = 1;
+          }
+          lastTriPos[sid] = i;
+          if (triStreak[sid] >= 2) {
+            candidateAdded[sid] = 1;
+            candidateSids.push(sid);
+          }
         }
       }
     }
   }
 
-  // Also include sources sharing >= 3 distinct document bigrams (for colinear 2-gram patchwriting without 3-gram seeds)
-  const bigramHitCounts = new Map<number, number>();
-  const seenDocBiHashes = new Set<number>();
+  // Also promote sources sharing >= 3 proximal content-word bigrams within <= 6 tokens per step (colinear 2-gram patchwriting)
+  const lastBiPos = new Int32Array(numSids).fill(-1000);
+  const biStreak = new Uint16Array(numSids);
   for (let i = 0; i <= docTokens.length - 2; i++) {
     const w0 = docTokens[i].word;
     const w1 = docTokens[i + 1].word;
     if (w0.length < 4 && w1.length < 4) continue;
     const h2 = fnv1aWordPair(w0, w1);
-    if (seenDocBiHashes.has(h2)) continue;
-    seenDocBiHashes.add(h2);
     const bucket = GLOBAL_BIGRAM_HASH_TO_SIDS.get(h2);
-    if (bucket) {
-      for (let b = 0; b < bucket.length; b++) {
-        const sid = bucket[b];
-        if (candidateSidSet.has(sid) || !activeSidToSource.has(sid)) continue;
-        const c = (bigramHitCounts.get(sid) || 0) + 1;
-        if (c >= 3) {
-          candidateSidSet.add(sid);
-        } else {
-          bigramHitCounts.set(sid, c);
+    if (!bucket) continue;
+    if (docTokens.length > 1500 && bucket.length > 750) continue;
+    for (let b = 0; b < bucket.length; b++) {
+      const sid = bucket[b];
+      if (activeSourcesBySid[sid] === undefined) continue;
+      if (i > lastBiPos[sid]) {
+        if (i - lastBiPos[sid] >= 2 && i - lastBiPos[sid] <= 6) {
+          biStreak[sid]++;
+        } else if (i - lastBiPos[sid] > 6) {
+          biStreak[sid] = 1;
+        }
+        lastBiPos[sid] = i;
+        if (biStreak[sid] >= 3) {
+          candidateAllowPureBigram[sid] = 1;
+          if (!candidateAdded[sid]) {
+            candidateAdded[sid] = 1;
+            candidateSids.push(sid);
+          }
         }
       }
     }
   }
 
-  const candidateSources: CorpusSource[] = [];
-  for (const sid of candidateSidSet) {
-    const src = activeSidToSource.get(sid);
-    if (src) candidateSources.push(src);
-  }
-
-  for (const source of candidateSources) {
+  for (let c = 0; c < candidateSids.length; c++) {
+    const sid = candidateSids[c];
+    const source = activeSourcesBySid[sid];
+    if (!source) continue;
     const { spans, winnowOverlap, jaccard } = alignSourceSpans(
       cleanText,
       docTokens,
@@ -1636,7 +1714,9 @@ export function runManuscriptAudit(
       fingerprints,
       sigDoc,
       docTrigrams,
-      docBigrams
+      docBigrams,
+      boundaryPrefix,
+      candidateAllowPureBigram[sid] === 1
     );
     if (spans.length > 0) {
       const uniqueActiveIndices = new Set<number>();
@@ -1811,7 +1891,7 @@ export function runManuscriptAudit(
 
   return {
     documentHashSha256,
-    analyzedAt: new Date().toISOString(),
+    analyzedAt: 'Deterministic Audit (SHA-256)',
     totalWords,
     evaluableWords: totalWords === 0 ? 0 : evaluableWords,
     matchedWords,

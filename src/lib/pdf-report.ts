@@ -40,6 +40,7 @@ export function generateAuditPdfBlob(params: {
   pushLine('--------------------------------------------------------------------------------', 9, false, 16);
   pushLine(`Manuscript Title: ${title.slice(0, 72)}`, 11, true, 15);
   pushLine(`Author / Context: ${author.slice(0, 72)}`, 10, false, 15);
+  pushLine(`Submission ID: trn:oid:::citeward:${audit.documentHashSha256.slice(0, 10)}`, 9, false, 14);
   pushLine(`Normalized SHA-256: ${audit.documentHashSha256}`, 9, false, 20);
 
   pushLine('1. TURNITIN-EQUIVALENT SIMILARITY & AI WRITING SUMMARY', 11, true, 16);
@@ -89,9 +90,10 @@ export function generateAuditPdfBlob(params: {
         typeof s.primaryMatchedWords === 'number'
           ? s.primaryMatchedWords
           : s.matchedWords;
-      const pRounded = pWords === 0 ? 0 : Math.max(1, Math.round(pPct));
+      const pFormatted =
+        pWords === 0 ? '0%' : pPct < 1 ? '<1%' : `${Math.round(pPct)}%`;
       pushLine(
-        `   #${s.rank} [${pRounded}% (${pPct}%) | ${pWords}w primary] ${s.source.title.slice(0, 56)}`,
+        `   #${s.rank} [${pFormatted} (${pPct}%) | ${pWords}w primary] ${s.source.title.slice(0, 56)}`,
         9.5,
         true,
         13

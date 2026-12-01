@@ -89,5 +89,42 @@
       "cdnPath": "/datasets/journals/venues-06.min.json.gz",
       "githubRawUrl": "https://raw.githubusercontent.com/bryankwandou/citeward/feat/citeward-mvp/public/datasets/journals/venues-06.min.json.gz"
     }
-  ]
+  ],
+  "regionalCoverage": {
+    "global": {
+      "label": "Global (256 Territories)",
+      "venues": 268629,
+      "worksCount": 412613040
+    },
+    "europe": {
+      "label": "Europe",
+      "venues": 44549,
+      "worksCount": 83366223
+    },
+    "indonesia": {
+      "label": "Indonesia",
+      "venues": 24861,
+      "worksCount": 4398521
+    },
+    "unitedStates": {
+      "label": "United States",
+      "venues": 20405,
+      "worksCount": 56195554
+    },
+    "india": {
+      "label": "India",
+      "venues": 4749,
+      "worksCount": 3171039
+    },
+    "china": {
+      "label": "China",
+      "venues": 1384,
+      "worksCount": 3764447
+    },
+    "bangladesh": {
+      "label": "Bangladesh",
+      "venues": 339,
+      "worksCount": 129600
+    }
+  }
 }

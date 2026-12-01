@@ -229,8 +229,8 @@ async function main() {
     minWordMatch: 8,
   });
   assert(
-    unwrappedAudit.matchedWords >= 12 && unwrappedAudit.stylometry.overallAiPercent <= 35,
-    `Expected double-spaced Thesis PDF to unwrap cross-line matches (>=12w, got ${unwrappedAudit.matchedWords}w) and stay human (<=35% AI, got ${unwrappedAudit.stylometry.overallAiPercent}%)`
+    unwrappedAudit.matchedWords >= 12 && unwrappedAudit.stylometry.overallAiPercent <= 25,
+    `Expected double-spaced Thesis PDF to unwrap cross-line matches (>=12w, got ${unwrappedAudit.matchedWords}w) and stay human (<=25% AI, got ${unwrappedAudit.stylometry.overallAiPercent}%)`
   );
   console.log(
     `[PASS] Double-Spaced 24pt Thesis PDF Regression: ${unwrappedAudit.matchedWords}w unwrapped match, AI=${unwrappedAudit.stylometry.overallAiPercent}% (Profile=${unwrappedAudit.stylometry.forensicSignals?.detectedProfile}).`
@@ -418,15 +418,15 @@ async function main() {
     `[PASS] 20 Samples x 500 Global Refs & 100-Page Skripsi (${h2h.skripsi100PagesWordCount}w): Legacy v1.4 MAE=${h2h.legacyV14MeanAbsoluteError}% (${h2h.legacyV14ExactPassCount}/20) -> Calibrated v2.0 MAE=${h2h.calibratedV20MeanAbsoluteError}% (${h2h.calibratedV20ExactPassCount}/20).`
   );
 
-  // Verify All 14 SHA-256 Gzip-Compressed GitHub Shards (35,000 Global References) & Tier-A Inverted Index Parity
+  // Verify All 16 SHA-256 Gzip-Compressed GitHub Shards (40,000 Global References) & Tier-A Inverted Index Parity
   const manifestPath = path.join(process.cwd(), 'public', 'datasets', 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   assert(
-    manifest.totalReferences === 35000 && manifest.shards.length === 14,
-    `Expected 35,000 cloud references across 14 shards, got ${manifest.totalReferences} across ${manifest.shards?.length}`
+    manifest.totalReferences === 40000 && manifest.shards.length === 16,
+    `Expected 40,000 cloud references across 16 shards, got ${manifest.totalReferences} across ${manifest.shards?.length}`
   );
 
-  const cloud35k: ReturnType<typeof unpackCloudCorpus> = [];
+  const cloud40k: ReturnType<typeof unpackCloudCorpus> = [];
   for (const s of manifest.shards) {
     const shardPath = path.join(process.cwd(), 'public', 'datasets', 'shards', s.file);
     const gzBuf = fs.readFileSync(shardPath);
@@ -441,29 +441,55 @@ async function main() {
       unpacked.length === s.count,
       `Shard ${s.file} count mismatch: expected ${s.count}, got ${unpacked.length}`
     );
-    cloud35k.push(...unpacked);
+    cloud40k.push(...unpacked);
   }
   assert(
-    cloud35k.length === 35000,
-    `Expected 35,000 total unpacked cloud references, got ${cloud35k.length}`
+    cloud40k.length === 40000,
+    `Expected 40,000 total unpacked cloud references, got ${cloud40k.length}`
   );
 
   const tCloudStart = performance.now();
-  const audit35k = runManuscriptAudit(
+  const audit40k = runManuscriptAudit(
     SAMPLE_MANUSCRIPTS[0].text,
     { excludeQuotes: true, excludeBibliography: true, minWordMatch: 8 },
-    cloud35k
+    cloud40k
   );
   const cloudMs = Math.round(performance.now() - tCloudStart);
   assert(
-    audit35k.overallSimilarityPercent === 41.8,
-    `Expected 41.8% parity against 35,000 cloud references, got ${audit35k.overallSimilarityPercent}%`
+    audit40k.overallSimilarityPercent === 41.8,
+    `Expected 41.8% parity against 40,000 cloud references, got ${audit40k.overallSimilarityPercent}%`
   );
   console.log(
-    `[PASS] 35,000-Reference Sharded GitHub Cloud Corpus (14/14 SHA-256 verified, ${(manifest.gzipBytes / 1048576).toFixed(2)} MB gzipped) & Tier-A Inverted Index Audit verified (${audit35k.overallSimilarityPercent}% exact, ${cloudMs}ms cold-index).`
+    `[PASS] 40,000-Reference Sharded GitHub Cloud Corpus (16/16 SHA-256 verified, ${(manifest.gzipBytes / 1048576).toFixed(2)} MB gzipped) & Tier-A Inverted Index Audit verified (${audit40k.overallSimilarityPercent}% exact, ${cloudMs}ms cold-index).`
   );
 
-  // Verify Worldwide Journal & Seminar GitHub Registry (>= 99.1% Global Coverage, 6/6 SHA-256 Shards)
+  // Performance Gate: Large ~8,500-Word Thesis x 40,000-Ref Warm Audit MUST stay < 350ms (zero Chrome freeze)
+  const largeThesisText = Array.from(
+    { length: 24 },
+    (_, k) =>
+      `Bab ${k + 1}. Evaluasi penerapan sistem kecerdasan artifisial agensi untuk klasifikasi kelayakan usaha pembiayaan mikro serta model bisnis kanvas pada perusahaan rintisan teknologi finansial di Indonesia. ${SAMPLE_MANUSCRIPTS[0].text}`
+  ).join('\n\n');
+  runManuscriptAudit(
+    largeThesisText,
+    { excludeQuotes: true, excludeBibliography: true, minWordMatch: 8 },
+    cloud40k
+  );
+  const tWarmStart = performance.now();
+  const warmLargeAudit = runManuscriptAudit(
+    largeThesisText,
+    { excludeQuotes: true, excludeBibliography: true, minWordMatch: 8 },
+    cloud40k
+  );
+  const warmMs = Math.round(performance.now() - tWarmStart);
+  assert(
+    warmLargeAudit.totalWords >= 8000 && warmMs < 350,
+    `Expected >=8,000w warm audit x 40,000 refs < 350ms, got ${warmLargeAudit.totalWords}w in ${warmMs}ms`
+  );
+  console.log(
+    `[PASS] Large-Thesis Freeze Guard: ${warmLargeAudit.totalWords.toLocaleString()}w x 40,000 GitHub refs completed in ${warmMs}ms warm (<350ms SLA).`
+  );
+
+  // Verify Worldwide Journal & Seminar GitHub Registry (>= 99.1% Global Coverage, 6/6 SHA-256 Shards + regionalCoverage)
   const journalsManifestPath = path.join(
     process.cwd(),
     'public',
@@ -475,8 +501,10 @@ async function main() {
   assert(
     journalsManifest.coveragePercent >= 99.1 &&
       journalsManifest.totalVenues >= 247000 &&
-      journalsManifest.shards.length === 6,
-    `Expected >= 99.1% coverage (>= 247,000 venues across 6 shards), got ${journalsManifest.coveragePercent}% (${journalsManifest.totalVenues} across ${journalsManifest.shards?.length})`
+      journalsManifest.shards.length === 6 &&
+      journalsManifest.regionalCoverage?.indonesia?.venues > 24000 &&
+      journalsManifest.regionalCoverage?.europe?.venues > 40000,
+    `Expected >= 99.1% coverage (>= 247,000 venues across 6 shards + regionalCoverage), got ${journalsManifest.coveragePercent}% (${journalsManifest.totalVenues})`
   );
 
   let totalUnpackedVenues = 0;

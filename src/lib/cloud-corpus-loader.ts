@@ -90,6 +90,12 @@ export interface WorldJournalsShardManifestEntry {
   githubRawUrl: string;
 }
 
+export interface WorldJournalsRegionalStat {
+  label: string;
+  venues: number;
+  worksCount: number;
+}
+
 export interface WorldJournalsManifest {
   version: string;
   snapshotDate: string;
@@ -107,6 +113,7 @@ export interface WorldJournalsManifest {
     openAccess: number;
     coreVenues: number;
   };
+  regionalCoverage?: Record<string, WorldJournalsRegionalStat>;
   totalWorksRepresented: number;
   totalCitedByRepresented: number;
   countriesCount: number;
@@ -603,6 +610,11 @@ export async function loadVerifiedWorldJournalsShards(options?: {
   return run;
 }
 
+const VENUE_ISSN_INDEX_CACHE = new WeakMap<
+  WorldJournalVenue[],
+  Map<string, WorldJournalVenue>
+>();
+
 /**
  * Cross-verifies ISSNs and cited journal / conference venue names in a manuscript against
  * the hydrated GitHub Worldwide Journal Registry inside the browser (0ms Vercel CPU).
@@ -617,18 +629,31 @@ export function crossVerifyDocumentVenues(
 
   const rawIssns = text.match(/\b\d{4}-\d{3}[\dXx]\b/g) || [];
   if (rawIssns.length > 0) {
-    const issnTargetSet = new Set(rawIssns.map((s) => s.toUpperCase()));
-    for (const v of venues) {
-      if (v.issnL && issnTargetSet.has(v.issnL.toUpperCase()) && !seenIds.has(v.id)) {
-        seenIds.add(v.id);
-        matches.push({ venue: v, matchReason: 'issn' });
+    let issnMap = VENUE_ISSN_INDEX_CACHE.get(venues);
+    if (!issnMap) {
+      issnMap = new Map<string, WorldJournalVenue>();
+      for (const v of venues) {
+        if (v.issnL) {
+          const key = v.issnL.toUpperCase();
+          if (!issnMap.has(key)) issnMap.set(key, v);
+        }
+      }
+      VENUE_ISSN_INDEX_CACHE.set(venues, issnMap);
+    }
+    for (const raw of rawIssns) {
+      const hit = issnMap.get(raw.toUpperCase());
+      if (hit && !seenIds.has(hit.id)) {
+        seenIds.add(hit.id);
+        matches.push({ venue: hit, matchReason: 'issn' });
         if (matches.length >= 12) return matches;
       }
     }
   }
 
-  const normalizedDoc = ` ${text.toLowerCase().replace(/\s+/g, ' ')} `;
-  const scanLimit = Math.min(venues.length, 25000);
+  // Scan the bibliography / trailing citation zone against top venues (sorted by worksCount) in < 2ms
+  const tailStart = Math.max(0, text.length - 18000);
+  const normalizedDoc = ` ${text.slice(tailStart).toLowerCase().replace(/\s+/g, ' ')} `;
+  const scanLimit = Math.min(venues.length, 2000);
   for (let i = 0; i < scanLimit; i++) {
     const v = venues[i];
     if (seenIds.has(v.id)) continue;
