@@ -125,7 +125,7 @@ export function NineBeatsGallery() {
           {BEATS.map((b) => (
             <article
               key={b.id}
-              className="group rounded-[10px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] overflow-hidden shadow-[var(--cw-e1)] hover:shadow-[var(--cw-e3)] hover:-translate-y-1 transition-all duration-200 flex flex-col justify-between"
+              className="group rounded-[10px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] overflow-hidden shadow-[var(--cw-e1)] hover:shadow-[var(--cw-e3)] hover:-translate-y-1 transition-[transform,box-shadow] duration-200 flex flex-col justify-between"
             >
               {/* Animated Dark Stage */}
               <div className="h-40 bg-[#0E121B] border-b border-[var(--cw-rule)] p-4 flex flex-col justify-between relative overflow-hidden">
@@ -195,7 +195,7 @@ export function NineBeatsGallery() {
                         <div
                           key={i}
                           style={{ height: `${h}px` }}
-                          className="flex-1 rounded-t bg-[#3DD68C] transition-all group-hover:bg-[#2AD0F0]"
+                          className="flex-1 rounded-t bg-[#3DD68C] transition-colors group-hover:bg-[#2AD0F0]"
                         />
                       ))}
                     </div>

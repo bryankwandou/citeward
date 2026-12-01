@@ -9,6 +9,7 @@ import {
   estimateMinHashJaccard,
   tokenizeManuscript,
 } from '@/lib/similarity-engine';
+import { useI18n } from '@/lib/i18n';
 
 interface CohortDoc {
   id: string;
@@ -45,6 +46,7 @@ const INITIAL_COHORT: CohortDoc[] = [
 ];
 
 export default function MatrixPage() {
+  const { t } = useI18n();
   const [docs, setDocs] = useState<CohortDoc[]>(INITIAL_COHORT);
   const [selectedPair, setSelectedPair] = useState<[number, number]>([0, 1]);
   const [newTitle, setNewTitle] = useState('');
@@ -210,16 +212,14 @@ export default function MatrixPage() {
       <div className="cw-reveal">
         <div className="cw-kicker mb-2 flex flex-wrap items-center gap-2">
           <Layers className="w-3.5 h-3.5 text-[var(--cw-corpus)]" />
-          <span>COHORT COLLUSION &amp; PAIRWISE RESEMBLANCE MATRIX</span>
+          <span>{t.matrix.kicker}</span>
           <span className="px-2 py-0.5 rounded-[4px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] text-[var(--cw-good)] font-semibold">
-            0ms Vercel CPU &middot; Local Browser Engine
+            {t.matrix.badgeLocal}
           </span>
         </div>
-        <h1 className="cw-h1">Cross-Document Winnowing &amp; MinHash Matrix</h1>
+        <h1 className="cw-h1">{t.matrix.title}</h1>
         <p className="cw-lead mt-2">
-          Compare multiple student submissions or draft revisions simultaneously using
-          pairwise 3-gram shingle containment and Schleimer Winnowing fingerprint
-          intersection. Click any cell in the matrix to inspect shared spans side by side.
+          {t.matrix.subtitle}
         </p>
       </div>
 
@@ -228,10 +228,10 @@ export default function MatrixPage() {
           <div className="cw-lift cw-reveal cw-d1 rounded-[10px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] shadow-[var(--cw-e2)] overflow-x-auto">
             <div className="px-4 py-3 border-b border-[var(--cw-rule)] bg-[var(--cw-sunken)] flex items-center justify-between">
               <span className="cw-mono text-xs font-semibold uppercase text-[var(--cw-ink-2)]">
-                Pairwise Containment Matrix ({docs.length} &times; {docs.length} Documents)
+                {t.matrix.tableHeader} ({docs.length} &times; {docs.length})
               </span>
               <span className="cw-mono text-[11px] text-[var(--cw-ink-3)]">
-                Click any cell to inspect pair
+                {t.matrix.clickCellHint}
               </span>
             </div>
 
@@ -239,7 +239,7 @@ export default function MatrixPage() {
               <thead>
                 <tr className="border-b border-[var(--cw-rule)] bg-[var(--cw-paper)] cw-mono text-[var(--cw-ink-3)]">
                   <th scope="col" className="p-3">
-                    Submission
+                    {t.matrix.colSubmission}
                   </th>
                   {docs.map((d, j) => (
                     <th key={d.id} scope="col" className="p-3 text-center">
@@ -296,7 +296,7 @@ export default function MatrixPage() {
                             type="button"
                             disabled={isDiag}
                             onClick={() => setSelectedPair([i, j])}
-                            className={`w-full py-2.5 px-2 rounded-[5px] cw-mono transition-all ${cellStyle} ${
+                            className={`w-full py-2.5 px-2 rounded-[5px] cw-mono transition-opacity ${cellStyle} ${
                               isSelected && !isDiag
                                 ? 'ring-2 ring-[var(--cw-signal)]'
                                 : ''
@@ -319,7 +319,7 @@ export default function MatrixPage() {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="cw-mono text-xs font-semibold uppercase text-[var(--cw-ink-2)]">
-                Add Submission to Cohort Matrix
+                {t.matrix.addFormTitle}
               </div>
               <div>
                 <input
@@ -338,8 +338,8 @@ export default function MatrixPage() {
                   <Upload className="w-3.5 h-3.5" />
                   <span>
                     {uploadingCohortFile
-                      ? 'Extracting PDF/DOCX...'
-                      : 'Upload .PDF / .DOCX Submission'}
+                      ? t.matrix.extractingBtn
+                      : t.matrix.uploadBtn}
                   </span>
                 </button>
               </div>
@@ -349,14 +349,14 @@ export default function MatrixPage() {
                 type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Submission title (e.g., Submission E)"
+                placeholder={t.matrix.titlePlaceholder}
                 className="px-3 py-2 rounded-[5px] border border-[var(--cw-rule-2)] bg-[var(--cw-paper)] text-xs text-[var(--cw-ink)]"
               />
               <input
                 type="text"
                 value={newStudent}
                 onChange={(e) => setNewStudent(e.target.value)}
-                placeholder="Author ID (e.g., Student 1192)"
+                placeholder={t.matrix.authorPlaceholder}
                 className="px-3 py-2 rounded-[5px] border border-[var(--cw-rule-2)] bg-[var(--cw-paper)] text-xs text-[var(--cw-ink)]"
               />
             </div>
@@ -364,18 +364,18 @@ export default function MatrixPage() {
               value={newText}
               onChange={(e) => setNewText(e.target.value)}
               rows={3}
-              placeholder="Paste submission text to compute pairwise Winnowing and MinHash resemblance..."
+              placeholder={t.matrix.textPlaceholder}
               className="w-full p-3 rounded-[5px] border border-[var(--cw-rule-2)] bg-[var(--cw-paper)] text-xs text-[var(--cw-ink)]"
             />
             <button type="submit" className="cw-btn-primary text-xs">
               <Plus className="w-3.5 h-3.5" />
-              <span>Append Submission to Cohort</span>
+              <span>{t.matrix.appendBtn}</span>
             </button>
           </form>
         </div>
 
         <div className="lg:col-span-5 cw-lift cw-reveal cw-d2 rounded-[10px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] shadow-[var(--cw-e2)] p-5 space-y-4">
-          <div className="cw-kicker">SELECTED PAIR FORENSIC DIFF</div>
+          <div className="cw-kicker">{t.matrix.diffKicker}</div>
           {docA && docB ? (
             <>
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--cw-rule)]">
@@ -390,7 +390,7 @@ export default function MatrixPage() {
                     {pairCell.shingleOverlapPct}%
                   </div>
                   <div className="cw-mono text-[11px] text-[var(--cw-ink-3)]">
-                    {pairCell.sharedWinnowHashes} Winnow Hashes
+                    {pairCell.sharedWinnowHashes} {t.matrix.winnowHashesLabel}
                   </div>
                 </div>
               </div>
@@ -412,11 +412,11 @@ export default function MatrixPage() {
 
                 <div className="p-3 rounded-[6px] bg-[var(--cw-paper)] border border-[var(--cw-rule)]">
                   <div className="cw-mono text-[11px] uppercase text-[var(--cw-ink-3)] mb-1.5">
-                    Sample Shared 3-Gram Shingles ({pairCell.sharedShingles.length} total):
+                    {t.matrix.sharedShinglesTitle} ({pairCell.sharedShingles.length}):
                   </div>
                   {pairCell.sharedShingles.length === 0 ? (
                     <span className="text-[var(--cw-ink-3)]">
-                      Zero shared 3-word shingles detected between these two manuscripts.
+                      {t.matrix.zeroShinglesDesc}
                     </span>
                   ) : (
                     <div className="flex flex-wrap gap-1.5">

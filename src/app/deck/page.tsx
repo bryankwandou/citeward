@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { WalkthroughPlayer } from '@/components/WalkthroughPlayer';
+import { useI18n } from '@/lib/i18n';
 
 const ROAST_CRITIQUES = [
   {
@@ -45,45 +46,45 @@ const BMC_BLOCKS = [
 ];
 
 export default function DeckPage() {
+  const { t } = useI18n();
   return (
     <div className="py-12 max-w-[1380px] mx-auto px-4 sm:px-6 space-y-12">
       {/* Header */}
       <div className="cw-reveal flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--cw-rule)] pb-6">
         <div>
           <div className="cw-kicker mb-2 flex flex-wrap items-center gap-2">
-            <span>ARCHITECTURE DECK &middot; FORMULA &amp; EMPIRICAL PARITY</span>
+            <span>{t.deck.kicker}</span>
             <span className="px-2 py-0.5 rounded-[4px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] text-[var(--cw-good)] font-semibold">
-              Citeward v2.0 &middot; 0ms Vercel CPU
+              {t.deck.badgeVersion}
             </span>
           </div>
-          <h1 className="cw-h1">Citeward Pitch Deck &amp; Technical Audit</h1>
+          <h1 className="cw-h1">{t.deck.title}</h1>
           <p className="cw-lead mt-2">
-            Complete engineering validation, unvarnished product critique, Business Model
-            Canvas, SWOT analysis, competitive benchmark table, and walkthrough video.
+            {t.deck.subtitle}
           </p>
         </div>
         <Link href="/studio" className="cw-btn-primary text-xs shrink-0">
-          <span>Launch Interactive Feedback Studio</span>
+          <span>{t.deck.launchStudioBtn}</span>
         </Link>
       </div>
 
       {/* Section 1: Brutal Product Roast & Engineering Solutions */}
       <section className="space-y-4 cw-reveal cw-d1">
-        <div className="cw-kicker">01 · UNVARNISHED PRODUCT ROAST (/ROAST-MY-PRODUCT)</div>
-        <h2 className="cw-h2">Why existing open-source clones fail—and how Citeward fixes them</h2>
+        <div className="cw-kicker">{t.deck.sec1Kicker}</div>
+        <h2 className="cw-h2">{t.deck.sec1Title}</h2>
 
         <div className="cw-lift overflow-x-auto rounded-[10px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)]">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="border-b border-[var(--cw-rule-2)] bg-[var(--cw-sunken)] cw-mono text-xs uppercase text-[var(--cw-ink-3)]">
                 <th scope="col" className="p-4">
-                  Failure Mode
+                  {t.deck.colFailure}
                 </th>
                 <th scope="col" className="p-4">
-                  Brutal Critique (Why It Fails)
+                  {t.deck.colCritique}
                 </th>
                 <th scope="col" className="p-4">
-                  Citeward Engineering Resolution
+                  {t.deck.colResolution}
                 </th>
               </tr>
             </thead>
@@ -111,15 +112,15 @@ export default function DeckPage() {
 
       {/* Section 2: Competitive Landscape Benchmark Table */}
       <section className="space-y-4">
-        <div className="cw-kicker">02 · COMPETITIVE LANDSCAPE (/COMPETITIVE-LANDSCAPE)</div>
-        <h2 className="cw-h2">Head-to-head technical benchmark</h2>
+        <div className="cw-kicker">{t.deck.sec2Kicker}</div>
+        <h2 className="cw-h2">{t.deck.sec2Title}</h2>
 
         <div className="overflow-x-auto rounded-[10px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)]">
           <table className="w-full text-left border-collapse text-xs sm:text-sm">
             <thead>
               <tr className="border-b border-[var(--cw-rule-2)] bg-[var(--cw-sunken)] cw-mono text-xs uppercase text-[var(--cw-ink-3)]">
                 <th scope="col" className="p-3.5">
-                  Capability
+                  {t.deck.colCapability}
                 </th>
                 <th scope="col" className="p-3.5 text-[var(--cw-corpus-ink)]">
                   Citeward v2.0 (Direct GitHub)
@@ -208,8 +209,8 @@ export default function DeckPage() {
       {/* Section 3: Business Model Canvas & SWOT */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-7 space-y-4">
-          <div className="cw-kicker">03 · BUSINESS MODEL CANVAS &amp; GO-TO-MARKET</div>
-          <h2 className="cw-h2">Sustainable open-core academic infrastructure</h2>
+          <div className="cw-kicker">{t.deck.sec3Kicker}</div>
+          <h2 className="cw-h2">{t.deck.sec3Headline}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {BMC_BLOCKS.map((b) => (
               <div
@@ -224,18 +225,18 @@ export default function DeckPage() {
         </div>
 
         <div className="lg:col-span-5 space-y-4">
-          <div className="cw-kicker">04 · SWOT MATRIX</div>
-          <h2 className="cw-h2">Strategic position</h2>
+          <div className="cw-kicker">{t.deck.sec4Kicker}</div>
+          <h2 className="cw-h2">{t.deck.sec4Title}</h2>
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="p-3.5 rounded-[8px] border border-[var(--cw-good)]/40 bg-[var(--cw-good-wash)]">
-              <div className="cw-mono font-bold text-[var(--cw-good)] mb-1">STRENGTHS</div>
+              <div className="cw-mono font-bold text-[var(--cw-good)] mb-1">{t.deck.swotS}</div>
               <p className="text-[var(--cw-ink-2)]">
                 Zero server storage cost for text, sub-0.2% Turnitin denominator parity,
                 auditable stylometric math, and gasless Solana Devnet notarization.
               </p>
             </div>
             <div className="p-3.5 rounded-[8px] border border-[var(--cw-warn)]/40 bg-[var(--cw-warn-wash)]">
-              <div className="cw-mono font-bold text-[var(--cw-warn)] mb-1">WEAKNESSES</div>
+              <div className="cw-mono font-bold text-[var(--cw-warn)] mb-1">{t.deck.swotW}</div>
               <p className="text-[var(--cw-ink-2)]">
                 Paywalled full-text publisher PDFs require abstract/metadata alignment via
                 Crossref and OpenAlex unless uploaded to the custom reference buffer.
@@ -243,7 +244,7 @@ export default function DeckPage() {
             </div>
             <div className="p-3.5 rounded-[8px] border border-[var(--cw-corpus-rule)] bg-[var(--cw-corpus-wash)]">
               <div className="cw-mono font-bold text-[var(--cw-corpus-ink)] mb-1">
-                OPPORTUNITIES
+                {t.deck.swotO}
               </div>
               <p className="text-[var(--cw-ink-2)]">
                 University thesis repositories across Southeast Asia, Latin America, and
@@ -251,7 +252,7 @@ export default function DeckPage() {
               </p>
             </div>
             <div className="p-3.5 rounded-[8px] border border-[var(--cw-stylo-rule)] bg-[var(--cw-stylo-wash)]">
-              <div className="cw-mono font-bold text-[var(--cw-stylo-ink)] mb-1">THREATS</div>
+              <div className="cw-mono font-bold text-[var(--cw-stylo-ink)] mb-1">{t.deck.swotT}</div>
               <p className="text-[var(--cw-ink-2)]">
                 Adversarial LLM humanizers—mitigated by combining burstiness CV, MATTR-50,
                 and on-chain draft revision timestamping.
@@ -263,8 +264,8 @@ export default function DeckPage() {
 
       {/* Section 4: Embedded Walkthrough Presentation */}
       <section className="space-y-4">
-        <div className="cw-kicker">05 · WALKTHROUGH PRESENTATION</div>
-        <h2 className="cw-h2">Interactive 4-Stage Product Walkthrough</h2>
+        <div className="cw-kicker">{t.deck.sec5Kicker}</div>
+        <h2 className="cw-h2">{t.deck.sec5Title}</h2>
         <WalkthroughPlayer />
       </section>
     </div>

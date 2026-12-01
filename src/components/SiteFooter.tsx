@@ -16,7 +16,7 @@ export function SiteFooter() {
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-[var(--cw-rule)]">
           <div className="md:col-span-6 space-y-3">
-            <CitewardLogo size={32} subtitle="Open Academic Similarity & Notary" />
+            <CitewardLogo size={32} subtitle={t.footer.logoSubtitle} />
             <p className="text-sm text-[var(--cw-ink-2)] max-w-[54ch] leading-relaxed">
               {t.footer.summary}
             </p>
@@ -24,43 +24,43 @@ export function SiteFooter() {
           </div>
 
           <div className="md:col-span-3 space-y-2 text-sm">
-            <div className="cw-kicker mb-2">Platform Modules</div>
+            <div className="cw-kicker mb-2">{t.footer.modulesTitle}</div>
             <ul className="space-y-1.5 text-[var(--cw-ink-2)]">
               <li>
                 <Link href="/studio" className="hover:text-[var(--cw-ink)]">
-                  Turnitin Feedback Studio
+                  {t.footer.modStudio}
                 </Link>
               </li>
               <li>
                 <Link href="/benchmark" className="hover:text-[var(--cw-ink)]">
-                  20x500 Benchmark &amp; Global Registry
+                  {t.footer.modBenchmark}
                 </Link>
               </li>
               <li>
                 <Link href="/paraphrase" className="hover:text-[var(--cw-ink)]">
-                  Anti-AI Paraphrase Studio
+                  {t.footer.modParaphrase}
                 </Link>
               </li>
               <li>
                 <Link href="/matrix" className="hover:text-[var(--cw-ink)]">
-                  Cross-Document Collusion Matrix
+                  {t.footer.modMatrix}
                 </Link>
               </li>
               <li>
                 <Link href="/verify" className="hover:text-[var(--cw-ink)]">
-                  Digital Receipt &amp; Solana Verifier
+                  {t.footer.modVerify}
                 </Link>
               </li>
               <li>
                 <Link href="/deck" className="hover:text-[var(--cw-ink)]">
-                  Architecture &amp; Benchmarks
+                  {t.footer.modDeck}
                 </Link>
               </li>
             </ul>
           </div>
 
           <div className="md:col-span-3 space-y-2 text-sm">
-            <div className="cw-kicker mb-2">Open Specifications</div>
+            <div className="cw-kicker mb-2">{t.footer.specsTitle}</div>
             <ul className="space-y-1.5 text-[var(--cw-ink-2)]">
               <li>
                 <Skiper40Link href="https://doi.org/10.1145/872757.872770" external>
@@ -90,11 +90,10 @@ export function SiteFooter() {
         </div>
 
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--cw-ink-3)] cw-mono">
-          <span>Citeward v2.0 &middot; Scriptorium Folio Design System &middot; WCAG AA Measured</span>
+          <span>{t.footer.bottomLeft}</span>
           <span>SPL Memo Program: MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr</span>
         </div>
       </div>
     </footer>
   );
 }
-

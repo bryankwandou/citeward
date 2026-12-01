@@ -1,87 +1,100 @@
-# Citeward — "Scriptorium Folio" Design System
+---
+name: citeward-scriptorium-folio
+format: stitch-design-md
+version: "2.0"
+colors:
+  canvas: "#FAF8F4"
+  surface: "#FFFFFF"
+  sunken: "#F1EFE8"
+  ink: "#0C0D0F"
+  inkSecondary: "#363940"
+  inkMuted: "#565A64"
+  inkSubtle: "#666A73"
+  hairline: "#E2DED4"
+  hairlineStrong: "#CFC9BC"
+  primary: "#1939B7"
+  primaryHover: "#112888"
+  primaryWash: "#EDF1FF"
+  corpusTeal: "#027A94"
+  corpusTealInk: "#045B70"
+  stylometryMagenta: "#A80C60"
+  stylometryMagentaInk: "#87084C"
+  attestGold: "#9E6E00"
+  attestGoldInk: "#735000"
+  success: "#116B3F"
+  warning: "#8F5608"
+  error: "#B3261E"
+typography:
+  display: "Instrument Serif, Georgia, serif"
+  sans: "Inter, -apple-system, BlinkMacSystemFont, sans-serif"
+  mono: "JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
+rounded:
+  xs: "2px"
+  sm: "4px"
+  md: "6px"
+  lg: "10px"
+spacing:
+  base: "4px"
+  containerMax: "1280px"
+  sectionPadding: "64px"
+components:
+  editorial-nav:
+    backgroundColor: "{colors.surface}"
+    borderBottom: "1px solid {colors.hairlineStrong}"
+    activeIndicator: "2px solid {colors.primary}"
+  specimen-card:
+    backgroundColor: "{colors.surface}"
+    border: "1px solid {colors.hairlineStrong}"
+    borderRadius: "{rounded.lg}"
+  architecture-ledger-row:
+    backgroundColor: "transparent"
+    borderTop: "1px solid {colors.hairline}"
+  studio-split-player:
+    leftReaderBg: "{colors.canvas}"
+    rightPanelBg: "{colors.surface}"
+---
 
-This file is the single source of truth for how Citeward looks, moves, and speaks. Read it before modifying any stylesheet or component. Every token below is defined in `src/app/globals.css` and verified by `npm run verify:contrast` and `npm run verify:copy`.
+# Citeward — Scriptorium Folio Design System (`DESIGN.md`)
 
-## 1. Aesthetic Direction
+**One canvas, one voltage:** Warm archival rag paper (`#FAF8F4`) anchors every scholarly workspace and ledger surface, while deep Cobalt Blueprint Ink (`#1939B7`) acts as the sole chromatic voltage reserved strictly for primary actions, active navigation underlines, and keyboard focus rings.
 
-**Ink on archival paper.** Citeward is an open-access manuscript similarity engine, stylometric authorship inspector, and Solana Devnet prior-art notary built for students and researchers. Because the core task is reading manuscripts side-by-side against numbered source matches and statistical telemetry, the interface adopts the quiet precision of a scholarly critical edition: warm archival paper (`#FAF8F4`), hairline rules (`#E2DED4`), tabular figures (`tabular-nums`), one action signal (`--cw-signal`), and a three-channel data triad sampled directly from the Citeward Folio Prism logo.
+## 1. Visual Theme & Atmosphere
 
-**Never introduce:**
-- Glow `box-shadow` effects or blurred color blobs behind text
-- Gradient text on headings or numbers
-- Glassmorphism panels (`backdrop-filter` is permitted only on the sticky top bar)
-- Uniform `2rem` card radii or 3-column generic icon-in-circle feature grids
-- All-monospace body copy (monospace is strictly for hashes, shingle fingerprints, and aligned figures)
-- Emojis or decorative Unicode symbols anywhere in UI copy, logs, or code
-- Unverified marketing superlatives (`revolutionize`, `seamless`, `unlock`, `delve`, `tapestry`, `cutting-edge`, `game-changer`, `next-gen`, `supercharge`)
+Citeward uses a disciplined Swiss-editorial scholarly aesthetic built for dense academic verification rather than marketing noise. Surfaces step lightly across warm parchment tiers (`#FAF8F4` base canvas, `#FFFFFF` elevated specimen cards, and `#F1EFE8` inset telemetry strips), divided by 1px stone hairlines (`#E2DED4`) instead of heavy shadows or decorative blurs.
 
-## 2. Three-Tier Token Architecture
+Where conventional AI interfaces rely on indigo-violet gradients and floating confetti dots behind copy, Citeward restricts data visualization chromas to three calibrated forensic channels sampled directly from the Folio Prism mark:
+- **Academic Corpus Teal (`#027A94`)** for publication/web overlap gauges and channel bars.
+- **Stylometric Magenta (`#A80C60`)** for sentence uniformity and burstiness flags.
+- **Attestation Ochre (`#9E6E00`)** for excluded quotations and prior-art cryptographic receipts.
 
-All components reference semantic `--cw-*` tokens, never raw hex or Tailwind palette literals (`text-white`, `bg-slate-*`, `text-violet-*`).
+## 2. Color Palette & Scarcity Rules
 
-### Surfaces
-| Token | Light Hex | Dark Hex | Role |
-|---|---|---|---|
-| `--cw-paper` | `#FAF8F4` | `#0C0E12` | Page ground (warm archival sheet / night reading desk) |
-| `--cw-raised` | `#FFFFFF` | `#12161F` | Manuscript sheet, inspector panel, active card |
-| `--cw-sunken` | `#F1EFE8` | `#080A0E` | Index well, table header, code/fingerprint tray |
-| `--cw-overlay` | `rgba(12,13,16,0.45)` | `rgba(0,0,0,0.68)` | Modal scrim |
+- **Canvas & Surfaces:** Archival rag paper (`#FAF8F4`), pure sheet card (`#FFFFFF`), inset ledger band (`#F1EFE8`), mapped 1:1 in dark mode to deep slate (`#0C0E12`), raised obsidian (`#12161F`), and recessed channel (`#080A0E`).
+- **Ink Hierarchy:** Primary editorial ink (`#0C0D0F`), body copy ink (`#363940`), muted telemetry ink (`#565A64`), and subtle rule caption ink (`#666A73`), every pair verified at `>= 4.5:1` WCAG AA contrast in both light and dark themes.
+- **Primary Signal Scarcity Rule:** `{colors.primary}` (`#1939B7`, hover `#112888`) appears strictly on primary buttons, active editorial tab underlines, interactive links, and focus outlines. Never use it as a full-section hero gradient or decorative background wash.
 
-### Ink Ramp (Measured WCAG AA >= 4.5:1 against all surfaces)
-| Token | Light Hex | Dark Hex | Contrast on Paper (Light / Dark) | Role |
+## 3. Typography Hierarchy
+
+| Role | Font Stack | Weight | Scale / Line-Height | Usage Rule |
 |---|---|---|---|---|
-| `--cw-ink` | `#0C0D0F` | `#F3F2EE` | `18.52:1` / `17.40:1` | Primary manuscript & heading ink |
-| `--cw-ink-2` | `#363940` | `#C7CBD4` | `10.84:1` / `11.62:1` | Secondary body copy & abstracts |
-| `--cw-ink-3` | `#565A64` | `#949AA6` | `6.42:1` / `6.58:1` | Captions, metadata, kicker labels |
-| `--cw-ink-4` | `#666A73` | `#7E8491` | `5.02:1` / `4.85:1` | Muted hints, placeholders |
+| Display | `Instrument Serif` | 400 | `clamp(2.5rem, 5.4vw, 4.75rem)` / `0.98` | Hero titles; italicized emphasis in Corpus Teal (`#045B70`) |
+| Section H1 | `Instrument Serif` | 400 | `clamp(2rem, 3.8vw, 3.25rem)` / `1.04` | Page headers across Benchmark, Matrix, Verify, and Deck |
+| Section H2 | `Instrument Serif` | 400 | `clamp(1.5rem, 2.6vw, 2.25rem)` / `1.10` | Sub-section editorial headers |
+| CJK / RTL Override | `Inter` + System CJK/Arabic | 600 | `1.34` line-height, `0` tracking | Prevents serif/italic distortion in `zh`, `ja`, `ar` locales |
+| Body / UI | `Inter` | 400–600 | `14px–16px` / `1.60` | Navigation links, tables, form controls, paragraphs |
+| Telemetry Mono | `JetBrains Mono` | 500–700 | `10px–13px` / `tabular-nums` | Similarity %, SHA-256 digests, ISSN badges, latency figures |
 
-### Rules & Borders
-- `--cw-rule`: `#E2DED4` (light) / `#222836` (dark) — 1px editorial hairline
-- `--cw-rule-2`: `#CFC9BC` (light) / `#313A4D` (dark) — emphasized table & panel divider
-- `--cw-rule-ink`: `#0C0D0F` (light) / `#F3F2EE` (dark) — structural 2px folio header rule
+## 4. Component Stylings
 
-### Single Action Signal (`--cw-signal`)
-Interactive controls (buttons, links, focus rings, active tab indicators) use one color only so users never confuse a data highlight with a clickable button:
-- `--cw-signal`: `#1939B7` (light) / `#6889FF` (dark)
-- `--cw-signal-ink`: `#112888` (light) / `#8FA8FF` (dark)
-- `--cw-signal-wash`: `#EDF1FF` (light) / `#162044` (dark)
-- `--cw-signal-rule`: `#BFCBFF` (light) / `#2B3F82` (dark)
+- **Editorial Navigation (`editorial-nav`):** Top `2px` three-channel triad hairline above a `60px` header bar with crisp inline links separated into Core Workspace and Audit Tools by a `1px` vertical divider. Active routes show a sharp `2px` underline (`#1939B7`) rather than heavy background pills. Includes an accessible native-label language switcher popover and Light/Dark toggle.
+- **Asymmetric Landing Hero & Specimen Card (`specimen-card`):** Uncluttered `7/5` asymmetric split keeping left editorial typography on pure `#FAF8F4` paper (zero backdrop noise) paired with a live interactive execution specimen on `#FFFFFF`.
+- **Architecture Ledger (`architecture-ledger-row`):** Asymmetric `5/7` two-zone layout replacing symmetric 3-column icon cards with a sticky overview column on the left and hairline-divided numbered specification rows (`01`–`04`) on the right.
+- **Turnitin Split Player (`studio-split-player`):** Preserves the authentic `8/4` reader-and-inspector layout with inline active match context banner, `<1%` per-source precision, quick filter presets, and Layer tabs.
 
-### Brand Data Triad (Logo Colors -> Inspection Channels)
-Sampled from the three facets of the Citeward Folio Prism logo (`public/logo.svg`). Used strictly for manuscript span highlights, match badges, stylometric charts, and the 3D `ManuscriptPrismCanvas` — never for action buttons:
-1. **Corpus & Citation Overlap (`--cw-corpus` — Teal)**
-   - Light: base `#027A94` · ink `#045B70` (`7.18:1` on paper) · wash `#E5F4F8` · rule `#B0DCE8`
-   - Dark: base `#2AD0F0` · ink `#6CE0F7` (`11.8:1` on paper) · wash `#0B2833` · rule `#164E63`
-2. **Stylometric / Formulaic Drift (`--cw-stylo` — Crimson-Magenta)**
-   - Light: base `#A80C60` · ink `#87084C` (`8.24:1` on paper) · wash `#FCE8F2` · rule `#EDB8D4`
-   - Dark: base `#F45BA8` · ink `#FF85C2` (`8.9:1` on paper) · wash `#331024` · rule `#691E47`
-3. **Verified Quote & On-Chain Seal (`--cw-attest` — Ochre-Gold)**
-   - Light: base `#9E6E00` · ink `#735000` (`6.74:1` on paper) · wash `#FBF2DA` · rule `#E6CC85`
-   - Dark: base `#F5BD1C` · ink `#FFD25A` (`12.4:1` on paper) · wash `#2E2206` · rule `#5E460D`
+## 5. Explicit Anti-Slop Don't List
 
-### Source Match Series (`--cw-s1` ... `--cw-s6`)
-Numbered source match groups (`#1` through `#6+`) inside the Turnitin-style Document Viewer use distinct, contrast-verified inks and washes so overlapping citations remain distinguishable at a glance.
-
-## 3. Typography & CJK Adaptation
-
-- `--cw-font-display`: `'Instrument Serif', Georgia, serif` — headlines and editorial numerals only (`line-height: 0.98`, `letter-spacing: -0.025em` in Latin; automatically reset to `line-height: 1.32`, `letter-spacing: 0`, `font-style: normal` on `:lang(ja)`).
-- `--cw-font-sans`: `'Inter', system-ui, sans-serif` — UI controls, manuscript reading pane, and tables.
-- `--cw-font-mono`: `'JetBrains Mono', ui-monospace, monospace` — Rabin-Karp hashes, Solana transaction signatures, and aligned telemetry.
-- All numeric columns, percentages, similarity scores, and live counters apply `font-variant-numeric: tabular-nums`.
-
-## 4. Motion & 3D Rules
-
-- **No JS `opacity: 0` trap on primary content:** Hero headlines, lead copy, and CTAs use CSS `@keyframes cw-rise` with `animation-fill-mode: both` so content remains 100% visible even if JavaScript is disabled or delayed.
-- **Compositor-only properties:** Animate only `transform` and `opacity`.
-- **3D `ManuscriptPrismCanvas`:** Loaded dynamically with `ssr: false` and an identically sized placeholder container to guarantee zero Cumulative Layout Shift (`CLS = 0`). Pauses its `requestAnimationFrame` loop via `IntersectionObserver` + `visibilitychange` when offscreen, and renders a single still frame when `prefers-reduced-motion: reduce` is active.
-- **Adapted Skiper-UI primitives (`src/components/skiper/`):**
-  - `skiper16`: Sticky scroll-stack cards without global Lenis smooth-scroll hijacking; collapses to a clean static list under reduced motion.
-  - `skiper40`: Directional CSS underline sweep link (`.cw-link-sweep`).
-  - `skiper41`: Progressive edge feather mask for horizontal ticker streams.
-  - `skiper61`: Token-colored spring pointer spotlight (`pointer: fine` only) that preserves the native system cursor.
-
-## 5. Internationalization & Accessibility Floor
-
-- **Default locale:** English (`en`), with instant client-side switching across English (`en`), Bahasa Indonesia (`id`), Español (`es`), and 日本語 (`ja`).
-- **Accessibility:** Visible `--cw-focus` ring on `:focus-visible`, `aria-expanded` + `aria-controls` on interactive disclosures, `aria-live="polite"` on scan status regions, and 3-state theme persistence (`system`, `light`, `dark`).
-
+1. Do not place animated canvas particles or confetti dots behind body headings or paragraphs.
+2. Do not use indigo-to-purple gradients on buttons, cards, or hero backgrounds.
+3. Do not repeat identical shadowed 3-column feature grids on marketing sections.
+4. Do not use `transition: all` / `transition-all` anywhere in stylesheets or JSX.
+5. Do not leave hardcoded English strings when an interactive locale selector is present.

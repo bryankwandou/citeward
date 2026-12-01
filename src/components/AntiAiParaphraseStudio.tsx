@@ -19,6 +19,7 @@ import {
   parseDocumentInBrowser,
 } from '@/lib/browser-document-parser';
 import { runManuscriptAudit } from '@/lib/similarity-engine';
+import { useI18n } from '@/lib/i18n';
 
 const PRESET_SLOP = `In the rapidly evolving landscape of contemporary higher education, the integration of automated analytical frameworks plays a pivotal role in shaping institutional governance. Furthermore, stakeholders across academic institutions must navigate a complex tapestry of regulatory expectations while fostering an environment of continuous innovation. Moreover, it is important to note that operational transparency serves as a foundational pillar for sustainable organizational transformation. In conclusion, the future of academic administration relies heavily on the responsible adoption of transparent verification mechanisms.`;
 
@@ -27,6 +28,7 @@ const PRESET_VERBATIM = `Digital documents are easily copied and modified, makin
 const PRESET_HOMOGLYPH = `Digit\u0430l d\u043Ecuments \u0430re e\u0430sily c\u043Epied \u0430nd m\u043Edified\u200B, m\u0430king \u0430ccurate detecti\u043En of p\u0430rtial copies essenti\u0430l for \u0430cademic integrity (2023). Furthermore, it is important to note that this seamless, secure, and scalable approach plays a pivotal role in modern governance.`;
 
 export function AntiAiParaphraseStudio() {
+  const { t } = useI18n();
   const [inputText, setInputText] = useState<string>(PRESET_SLOP);
   const [rewriting, setRewriting] = useState<boolean>(false);
   const [useCloudLlm, setUseCloudLlm] = useState<boolean>(false);
@@ -155,20 +157,17 @@ export function AntiAiParaphraseStudio() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end mb-8">
           <div className="lg:col-span-7 cw-reveal">
             <div className="cw-kicker mb-2 flex flex-wrap items-center gap-2">
-              <span>§ 04 — ANTI-AI-ISH &amp; NATURAL HUMAN PARAPHRASE STUDIO</span>
+              <span>{t.paraphrase.kicker}</span>
               <span className="px-2 py-0.5 rounded-[4px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] text-[var(--cw-good)] font-semibold">
-                0ms Vercel CPU &middot; Local Browser Engine
+                {t.paraphrase.badgeLocal}
               </span>
             </div>
             <h2 className="cw-h1">
-              Paste a passage. Strip every AI tell and verbatim shingle below 5%.
+              {t.paraphrase.title}
             </h2>
           </div>
           <p className="lg:col-span-5 text-sm text-[var(--cw-ink-2)] leading-relaxed cw-reveal cw-d1">
-            Flags formulaic LLM discourse markers, uniform 18-word sentence cadence,
-            Cyrillic homoglyph spoofing, and unquoted 8-word source overlaps—then
-            rewrites into concrete, empirical human prose with zero emojis and zero
-            hype words.
+            {t.paraphrase.subtitle}
           </p>
         </div>
 
@@ -178,7 +177,7 @@ export function AntiAiParaphraseStudio() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="cw-mono text-xs font-semibold uppercase text-[var(--cw-ink-2)]">
-                  Passage Under Audit
+                  {t.paraphrase.passageHeader}
                 </span>
                 {uploadedFileName && (
                   <span className="cw-mono text-[11px] px-2 py-0.5 rounded bg-[var(--cw-corpus-wash)] border border-[var(--cw-corpus-rule)] text-[var(--cw-corpus-ink)]">
@@ -201,7 +200,7 @@ export function AntiAiParaphraseStudio() {
                   className="cw-mono text-[11px] px-2.5 py-1 rounded border border-[var(--cw-signal)] bg-[var(--cw-signal-wash)] text-[var(--cw-signal-ink)] font-semibold hover:bg-[var(--cw-signal)] hover:text-white cursor-pointer inline-flex items-center gap-1"
                 >
                   <Upload className="w-3 h-3" />
-                  <span>{uploadingFile ? 'Extracting...' : 'Upload .PDF / .DOCX'}</span>
+                  <span>{uploadingFile ? t.paraphrase.extractingBtn : t.paraphrase.uploadBtn}</span>
                 </button>
                 <button
                   type="button"
@@ -212,7 +211,7 @@ export function AntiAiParaphraseStudio() {
                   }}
                   className="cw-mono text-[11px] px-2.5 py-1 rounded border border-[var(--cw-rule-2)] bg-[var(--cw-sunken)] text-[var(--cw-ink-2)] hover:border-[var(--cw-signal)] cursor-pointer"
                 >
-                  Preset 1: AI-Slop Essay
+                  {t.paraphrase.preset1}
                 </button>
                 <button
                   type="button"
@@ -223,7 +222,7 @@ export function AntiAiParaphraseStudio() {
                   }}
                   className="cw-mono text-[11px] px-2.5 py-1 rounded border border-[var(--cw-rule-2)] bg-[var(--cw-sunken)] text-[var(--cw-ink-2)] hover:border-[var(--cw-signal)] cursor-pointer"
                 >
-                  Preset 2: Verbatim Copy
+                  {t.paraphrase.preset2}
                 </button>
                 <button
                   type="button"
@@ -234,7 +233,7 @@ export function AntiAiParaphraseStudio() {
                   }}
                   className="cw-mono text-[11px] px-2.5 py-1 rounded border border-[var(--cw-rule-2)] bg-[var(--cw-sunken)] text-[var(--cw-ink-2)] hover:border-[var(--cw-signal)] cursor-pointer"
                 >
-                  Preset 3: Cyrillic Homoglyph Spoof
+                  {t.paraphrase.preset3}
                 </button>
               </div>
             </div>
@@ -250,7 +249,7 @@ export function AntiAiParaphraseStudio() {
             {/* Live Telemetry Comparison Bar */}
             <div className="grid grid-cols-3 gap-3 p-3 rounded-[8px] border border-[var(--cw-rule)] bg-[var(--cw-sunken)] text-center">
               <div>
-                <div className="cw-kicker text-[10px]">Turnitin Sim %</div>
+                <div className="cw-kicker text-[10px]">{t.paraphrase.metricSim}</div>
                 <div
                   className={`cw-mono text-xl font-bold mt-0.5 ${
                     liveAnalysis.audit.overallSimilarityPercent <= 5
@@ -261,14 +260,14 @@ export function AntiAiParaphraseStudio() {
                   {liveAnalysis.audit.overallSimilarityPercent}%
                   {beforeSnapshot && (
                     <span className="text-[11px] font-normal text-[var(--cw-ink-3)] ml-1">
-                      (was {beforeSnapshot.sim}%)
+                      ({t.paraphrase.wasLabel} {beforeSnapshot.sim}%)
                     </span>
                   )}
                 </div>
               </div>
 
               <div>
-                <div className="cw-kicker text-[10px]">Stylometric AI %</div>
+                <div className="cw-kicker text-[10px]">{t.paraphrase.metricAi}</div>
                 <div
                   className={`cw-mono text-xl font-bold mt-0.5 ${
                     liveAnalysis.audit.stylometry.overallAiPercent <= 15
@@ -279,14 +278,14 @@ export function AntiAiParaphraseStudio() {
                   {liveAnalysis.audit.stylometry.overallAiPercent}%
                   {beforeSnapshot && (
                     <span className="text-[11px] font-normal text-[var(--cw-ink-3)] ml-1">
-                      (was {beforeSnapshot.ai}%)
+                      ({t.paraphrase.wasLabel} {beforeSnapshot.ai}%)
                     </span>
                   )}
                 </div>
               </div>
 
               <div>
-                <div className="cw-kicker text-[10px]">Burstiness CV</div>
+                <div className="cw-kicker text-[10px]">{t.paraphrase.metricCv}</div>
                 <div className="cw-mono text-xl font-bold text-[var(--cw-ink)] mt-0.5">
                   {liveAnalysis.audit.stylometry.burstinessScore}
                 </div>
@@ -303,8 +302,8 @@ export function AntiAiParaphraseStudio() {
                 <Sparkles className="w-4 h-4" />
                 <span>
                   {rewriting
-                    ? 'Paraphrasing to Natural Empirical Voice...'
-                    : 'Paraphrase to Natural Human Voice (<5% Sim & 0 AI Tells)'}
+                    ? t.paraphrase.paraphrasingBtn
+                    : t.paraphrase.paraphraseBtn}
                 </span>
               </button>
 
@@ -314,7 +313,7 @@ export function AntiAiParaphraseStudio() {
                 className="cw-btn-ghost text-xs"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download Rewritten .DOCX</span>
+                <span>{t.paraphrase.downloadDocxBtn}</span>
               </button>
 
               <button
@@ -327,7 +326,7 @@ export function AntiAiParaphraseStudio() {
                 className="cw-btn-ghost text-xs"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Passage</span>
+                <span>{t.paraphrase.resetBtn}</span>
               </button>
 
               <label className="inline-flex items-center gap-1.5 cw-mono text-[11px] text-[var(--cw-ink-2)] cursor-pointer select-none ml-auto">
@@ -337,7 +336,7 @@ export function AntiAiParaphraseStudio() {
                   onChange={(e) => setUseCloudLlm(e.target.checked)}
                   className="rounded accent-[var(--cw-signal)]"
                 />
-                <span>Optional Cloud LLM Polish</span>
+                <span>{t.paraphrase.cloudLlmToggle}</span>
               </label>
             </div>
           </div>
@@ -356,10 +355,10 @@ export function AntiAiParaphraseStudio() {
               </span>
               <div>
                 <div className="font-semibold text-sm text-[var(--cw-ink)]">
-                  AI-ish tells &amp; integrity flags detected
+                  {t.paraphrase.issuesHeadline}
                 </div>
                 <div className="text-xs text-[var(--cw-ink-3)]">
-                  Target: 0 tells · Similarity &lt; 5.0% · Burstiness CV &ge; 0.38
+                  {t.paraphrase.issuesTarget}
                 </div>
               </div>
             </div>
@@ -394,7 +393,7 @@ export function AntiAiParaphraseStudio() {
                     </code>
                   </div>
                   <div className="cw-mono text-[11px] text-[var(--cw-stylo-ink)]">
-                    Matched: &ldquo;{tell.matchedPhrase}&rdquo;
+                    {t.paraphrase.matchedLabel}: &ldquo;{tell.matchedPhrase}&rdquo;
                   </div>
                   <p className="text-[var(--cw-ink-3)]">{tell.fixInstruction}</p>
                 </div>
@@ -404,14 +403,12 @@ export function AntiAiParaphraseStudio() {
                 <div className="p-4 rounded-[8px] border border-[var(--cw-good)] bg-[var(--cw-good-wash)] text-xs space-y-1.5">
                   <div className="font-semibold text-[var(--cw-good)] flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Zero AI-ish tells or manipulation flags detected</span>
+                    <span>{t.paraphrase.zeroIssuesTitle}</span>
                   </div>
                   <p className="text-[var(--cw-ink-2)] leading-relaxed">
-                    This passage uses varied human sentence cadence (Burstiness CV ={' '}
-                    {liveAnalysis.audit.stylometry.burstinessScore}), concrete quantitative
-                    figures, and zero formulaic LLM discourse markers. Overlap against the
-                    scholarly index is {liveAnalysis.audit.overallSimilarityPercent}% (&le; 5%
-                    target).
+                    {t.paraphrase.zeroIssuesDesc} (CV ={' '}
+                    {liveAnalysis.audit.stylometry.burstinessScore}, Sim ={' '}
+                    {liveAnalysis.audit.overallSimilarityPercent}%)
                   </p>
                 </div>
               )}

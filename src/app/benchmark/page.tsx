@@ -30,6 +30,7 @@ import {
 import { HeadToHeadBenchmarkSuiteReport } from '@/lib/head-to-head-benchmark';
 import { SKRIPSI_100_METADATA } from '@/lib/skripsi-100-halaman';
 import { FingerprintConstellationCanvas } from '@/components/FingerprintConstellationCanvas';
+import { useI18n } from '@/lib/i18n';
 
 const REPORT = benchmarkReportJson as HeadToHeadBenchmarkSuiteReport;
 
@@ -85,6 +86,7 @@ const SIX_FIXES = [
 ];
 
 export default function BenchmarkPage() {
+  const { t } = useI18n();
   const [channelFilter, setChannelFilter] = useState<
     'all' | 'publications' | 'internet' | 'student_papers'
   >('all');
@@ -233,23 +235,16 @@ export default function BenchmarkPage() {
         <FingerprintConstellationCanvas mode="excluded" nodeCount={1024} />
         <div className="relative z-10 space-y-2 max-w-3xl">
           <div className="cw-mono text-xs uppercase tracking-wider text-[var(--cw-signal)] font-semibold">
-            Head-to-Head Turnitin Calibration &amp; Global Cloud Registry
+            {t.benchmark.kicker}
           </div>
           <h1 className="cw-display text-2xl md:text-3xl font-bold text-[var(--cw-ink)]">
             {journalsManifest
-              ? `${journalsManifest.totalVenues.toLocaleString()} World Journals (${journalsManifest.coveragePercent}%) & `
+              ? `${journalsManifest.totalVenues.toLocaleString()} ${t.benchmark.titlePrefix} (${journalsManifest.coveragePercent}%) & `
               : ''}
-            20 Samples &times; {corpusStats.total.toLocaleString()} Full Abstracts
+            20 {t.benchmark.titleSuffix} {corpusStats.total.toLocaleString()}
           </h1>
           <p className="text-sm text-[var(--cw-ink-2)] leading-relaxed">
-            Empirical head-to-head evaluation comparing Legacy v1.4 against Calibrated v2.0 across
-            20 academic manuscripts (including a full 100-page,{' '}
-            {REPORT.skripsi100PagesWordCount.toLocaleString()} word thesis) audited against{' '}
-            {corpusStats.total.toLocaleString()} SHA-256-verified full-abstract references and{' '}
-            {journalsManifest
-              ? `${journalsManifest.totalVenues.toLocaleString()} worldwide journals & conference venues (${journalsManifest.coveragePercent}% of OpenAlex global universe)`
-              : 'global journal & seminar shards'}{' '}
-            hosted inside GitHub.
+            {t.benchmark.subtitle}
           </p>
         </div>
 
@@ -259,10 +254,10 @@ export default function BenchmarkPage() {
             className="cw-btn-primary text-xs !py-2.5 !px-4"
           >
             <FileText className="w-4 h-4" />
-            <span>Open 100-Page Skripsi in Studio</span>
+            <span>{t.benchmark.open100PageBtn}</span>
           </Link>
           <Link href="/studio" className="cw-btn-ghost text-xs !py-2.5 !px-4">
-            <span>Turnitin Studio</span>
+            <span>{t.benchmark.openStudioBtn}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -272,19 +267,19 @@ export default function BenchmarkPage() {
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="cw-card cw-lift cw-reveal cw-d1 p-5 space-y-1">
           <div className="cw-mono text-[11px] uppercase text-[var(--cw-ink-3)]">
-            Calibrated v2.0 Accuracy
+            {t.benchmark.kpiAccuracy}
           </div>
           <div className="cw-display text-3xl font-bold text-[var(--cw-good)]">
             {REPORT.calibratedV20ExactPassCount}/{REPORT.totalSamples}
           </div>
           <div className="text-xs text-[var(--cw-ink-2)]">
-            Exact match (MAE {REPORT.calibratedV20MeanAbsoluteError.toFixed(2)}% vs Turnitin GT)
+            MAE {REPORT.calibratedV20MeanAbsoluteError.toFixed(2)}% vs Turnitin GT
           </div>
         </div>
 
         <div className="cw-card cw-lift cw-reveal cw-d2 p-5 space-y-1">
           <div className="cw-mono text-[11px] uppercase text-[var(--cw-ink-3)]">
-            World Journals in GitHub
+            {t.benchmark.kpiWorldJournals}
           </div>
           <div className="cw-display text-3xl font-bold text-[var(--cw-corpus-ink)]">
             {journalsManifest
@@ -293,26 +288,26 @@ export default function BenchmarkPage() {
           </div>
           <div className="text-xs text-[var(--cw-ink-2)]">
             {journalsManifest
-              ? `${journalsManifest.totalVenues.toLocaleString()} venues (${journalsManifest.breakdown.journals.toLocaleString()} journals, ${journalsManifest.breakdown.conferences.toLocaleString()} seminars)`
-              : 'Loading worldwide manifest from GitHub...'}
+              ? `${journalsManifest.totalVenues.toLocaleString()} (${journalsManifest.breakdown.journals.toLocaleString()} / ${journalsManifest.breakdown.conferences.toLocaleString()})`
+              : 'GitHub Shards'}
           </div>
         </div>
 
         <div className="cw-card cw-lift cw-reveal cw-d3 p-5 space-y-1">
           <div className="cw-mono text-[11px] uppercase text-[var(--cw-ink-3)]">
-            100-Page Thesis Benchmark
+            {t.benchmark.kpi100Page}
           </div>
           <div className="cw-display text-3xl font-bold text-[var(--cw-ink)]">
             {REPORT.skripsi100PagesWordCount.toLocaleString()}w
           </div>
           <div className="text-xs text-[var(--cw-ink-2)]">
-            {SKRIPSI_100_METADATA.totalPages} pages (Bab I-V, Daftar Pustaka, Lampiran)
+            {SKRIPSI_100_METADATA.totalPages} {t.studio.pagesUnit} (Bab I-V, Daftar Pustaka)
           </div>
         </div>
 
         <div className="cw-card cw-lift cw-reveal cw-d4 p-5 space-y-1">
           <div className="cw-mono text-[11px] uppercase text-[var(--cw-ink-3)]">
-            Full-Abstract GitHub Corpus
+            {t.benchmark.kpiFullAbstracts}
           </div>
           <div className="cw-display text-3xl font-bold text-[var(--cw-signal)]">
             {corpusStats.total.toLocaleString()}
@@ -320,7 +315,7 @@ export default function BenchmarkPage() {
           <div className="text-xs text-[var(--cw-ink-2)]">
             {corpusStats.publications.toLocaleString()} Pub &middot;{' '}
             {corpusStats.internet.toLocaleString()} Web &middot;{' '}
-            {corpusStats.studentPapers.toLocaleString()} Student (0ms Vercel CPU)
+            {corpusStats.studentPapers.toLocaleString()} Student (0ms CPU)
           </div>
         </div>
       </section>
@@ -332,12 +327,11 @@ export default function BenchmarkPage() {
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[var(--cw-good)]" />
               <h2 className="cw-display text-lg font-bold text-[var(--cw-ink)]">
-                Multi-Layer Direct-GitHub SHA-256 Verification (0.000ms Vercel Active CPU)
+                {t.benchmark.verifyCenterTitle}
               </h2>
             </div>
             <p className="text-xs text-[var(--cw-ink-2)] max-w-3xl">
-              All shards live permanently inside GitHub as gzip-L9 columnar binaries with SHA-256
-              integrity digests verified directly inside your browser via WebCrypto.
+              {t.benchmark.verifyCenterDesc}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -350,8 +344,8 @@ export default function BenchmarkPage() {
               <RefreshCw className={`w-3.5 h-3.5 ${verifyingGitHub ? 'animate-spin' : ''}`} />
               <span>
                 {loadingAllJournalShards
-                  ? `Verifying Shards Live from GitHub (${combinedVerifications.length}/22)...`
-                  : 'Verify All 22 Shards Live Direct from GitHub Raw'}
+                  ? `${t.benchmark.verifyingBtn} (${combinedVerifications.length}/22)...`
+                  : t.benchmark.verifyAllBtn}
               </span>
             </button>
           </div>
@@ -361,45 +355,43 @@ export default function BenchmarkPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div className="p-4 rounded-[8px] border border-[var(--cw-corpus-rule)] bg-[var(--cw-corpus-wash)]/45 space-y-1">
             <div className="cw-mono text-[10px] font-bold uppercase text-[var(--cw-corpus-ink)]">
-              Layer 1 · Worldwide Venues in GitHub ({journalsManifest?.coveragePercent ?? 100}%)
+              {t.benchmark.layer1Title} ({journalsManifest?.coveragePercent ?? 100}%)
             </div>
             <div className="text-sm font-bold text-[var(--cw-ink)]">
               {journalsManifest
-                ? `${journalsManifest.totalVenues.toLocaleString()} Journals & Seminars`
+                ? `${journalsManifest.totalVenues.toLocaleString()} ${t.studio.worldJournalsSuffix}`
                 : 'Worldwide Venue Shards'}
             </div>
             <p className="text-[11px] text-[var(--cw-ink-2)] leading-relaxed">
               {journalsManifest
-                ? `${journalsManifest.totalWorksRepresented.toLocaleString()} published works across ${journalsManifest.countriesCount} countries (${(journalsManifest.gzipBytes / 1048576).toFixed(2)} MB across ${journalsManifest.shardCount} gzip shards, snapshot ${journalsManifest.snapshotDate}).`
-                : 'Compressed OpenAlex S3 journal and conference registry shards.'}
+                ? `${journalsManifest.totalWorksRepresented.toLocaleString()} works · ${journalsManifest.countriesCount} countries (${(journalsManifest.gzipBytes / 1048576).toFixed(2)} MB / ${journalsManifest.shardCount} shards, ${journalsManifest.snapshotDate}).`
+                : 'OpenAlex S3'}
             </p>
           </div>
 
           <div className="p-4 rounded-[8px] border border-[var(--cw-signal-rule)] bg-[var(--cw-signal-wash)]/45 space-y-1">
             <div className="cw-mono text-[10px] font-bold uppercase text-[var(--cw-signal-ink)]">
-              Layer 2 · Full-Abstract Shards in GitHub
+              {t.benchmark.layer2Title}
             </div>
             <div className="text-sm font-bold text-[var(--cw-ink)]">
-              {corpusStats.total.toLocaleString()} Indexed Full Abstracts
+              {corpusStats.total.toLocaleString()} {t.benchmark.kpiFullAbstracts}
             </div>
             <p className="text-[11px] text-[var(--cw-ink-2)] leading-relaxed">
               {cloudResult?.manifest
-                ? `${cloudResult.manifest.shardCount} SHA-256 gzip shards (${(cloudResult.manifest.gzipBytes / 1048576).toFixed(2)} MB total) hydrated into the browser Tier-A FNV-1a inverted index for Rabin-Karp Winnowing and colinear 2-gram patchwriting alignment.`
-                : '16 SHA-256 gzip shards hydrated directly from GitHub Raw into the browser Tier-A FNV-1a inverted index.'}
+                ? `${cloudResult.manifest.shardCount} SHA-256 gzip shards (${(cloudResult.manifest.gzipBytes / 1048576).toFixed(2)} MB) · Tier-A FNV-1a + Winnowing.`
+                : '16 SHA-256 gzip shards · Tier-A FNV-1a + Winnowing.'}
             </p>
           </div>
 
           <div className="p-4 rounded-[8px] border border-[var(--cw-rule-2)] bg-[var(--cw-paper)] space-y-1">
             <div className="cw-mono text-[10px] font-bold uppercase text-[var(--cw-ink-3)]">
-              Layer 3 · Browser-Direct Scholarly APIs
+              {t.benchmark.layer3Title}
             </div>
             <div className="text-sm font-bold text-[var(--cw-ink)]">
-              13 Live CORS APIs (300M+ Works)
+              {t.benchmark.layer3Headline}
             </div>
             <p className="text-[11px] text-[var(--cw-ink-2)] leading-relaxed">
-              Direct browser queries to OpenAlex, Crossref, OpenAIRE Graph, Europe PMC, DataCite,
-              PubMed, DOAJ, HAL, PLOS, Wikipedia EN/ID, and Wikibooks EN/ID with zero Vercel
-              Active CPU overhead.
+              {t.benchmark.layer3Desc}
             </p>
           </div>
         </div>
@@ -408,7 +400,7 @@ export default function BenchmarkPage() {
         {journalsManifest?.regionalCoverage && (
           <div className="space-y-2">
             <div className="cw-mono text-[11px] font-bold uppercase text-[var(--cw-ink-3)]">
-              Verified Multi-Region Coverage Inside GitHub World Venue Shards
+              {t.benchmark.regionalTitle}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
               {(
@@ -488,17 +480,16 @@ export default function BenchmarkPage() {
             <div className="flex items-center gap-2">
               <Globe2 className="w-4 h-4 text-[var(--cw-corpus-ink)]" />
               <h2 className="cw-display text-lg font-bold text-[var(--cw-ink)]">
-                Worldwide Journal &amp; Seminar Registry Explorer (
+                {t.benchmark.explorerTitle} (
                 {journalVenues.length.toLocaleString()}
                 {journalsManifest
-                  ? ` / ${journalsManifest.totalVenues.toLocaleString()} Loaded`
-                  : ' Loaded'}
+                  ? ` / ${journalsManifest.totalVenues.toLocaleString()}`
+                  : ''}
                 )
               </h2>
             </div>
             <p className="text-xs text-[var(--cw-ink-3)]">
-              Search journals, conference proceedings, ISSN-L identifiers, publishers, and country
-              codes loaded directly from gzipped GitHub shards.
+              {t.benchmark.explorerDesc}
             </p>
           </div>
 
@@ -509,17 +500,17 @@ export default function BenchmarkPage() {
                 type="text"
                 value={venueQuery}
                 onChange={(e) => setVenueQuery(e.target.value)}
-                placeholder="Search title, ISSN, publisher, ID/US..."
+                placeholder={t.benchmark.searchVenuesPlaceholder}
                 className="pl-8 pr-3 py-1.5 text-xs rounded-[5px] border border-[var(--cw-rule-2)] bg-[var(--cw-paper)] text-[var(--cw-ink)] w-60"
               />
             </div>
 
             {(
               [
-                ['all', 'All Venues'],
-                ['journal', 'Journals'],
-                ['conference', 'Seminars'],
-                ['repository', 'Repositories'],
+                ['all', t.benchmark.filterAllVenues],
+                ['journal', t.benchmark.filterJournals],
+                ['conference', t.benchmark.filterSeminars],
+                ['repository', t.benchmark.filterRepos],
                 ['doaj', 'DOAJ'],
               ] as const
             ).map(([key, label]) => (
@@ -544,7 +535,7 @@ export default function BenchmarkPage() {
                 onClick={() => runDirectGitHubVerification(true, true, true)}
                 className="cw-mono text-[11px] px-2.5 py-1.5 rounded-[5px] border border-[var(--cw-corpus)] bg-[var(--cw-corpus-wash)] text-[var(--cw-corpus-ink)] font-semibold cursor-pointer"
               >
-                Load All {journalsManifest.totalVenues.toLocaleString()}
+                {t.benchmark.loadAllBtn} ({journalsManifest.totalVenues.toLocaleString()})
               </button>
             )}
           </div>
@@ -610,7 +601,7 @@ export default function BenchmarkPage() {
         <div className="flex items-center gap-2">
           <Wrench className="w-4 h-4 text-[var(--cw-signal)]" />
           <h2 className="cw-display text-lg font-bold text-[var(--cw-ink)]">
-            6 Diagnosed Discrepancies vs Turnitin &amp; Implemented Fixes
+            {t.benchmark.fixesTitle}
           </h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -624,10 +615,10 @@ export default function BenchmarkPage() {
               </div>
               <h3 className="text-sm font-bold text-[var(--cw-ink)]">{item.title}</h3>
               <p className="text-xs text-[var(--cw-ink-2)] leading-relaxed">
-                <strong className="text-[var(--cw-bad)]">Before:</strong> {item.legacyError}
+                <strong className="text-[var(--cw-bad)]">{t.benchmark.beforeLabel}:</strong> {item.legacyError}
               </p>
               <p className="text-xs text-[var(--cw-ink-2)] leading-relaxed">
-                <strong className="text-[var(--cw-good)]">Fix:</strong> {item.v20Fix}
+                <strong className="text-[var(--cw-good)]">{t.benchmark.fixLabel}:</strong> {item.v20Fix}
               </p>
             </div>
           ))}
@@ -640,11 +631,11 @@ export default function BenchmarkPage() {
           <div className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-[var(--cw-signal)]" />
             <h2 className="cw-display text-lg font-bold text-[var(--cw-ink)]">
-              Head-to-Head Results Across All 20 Samples (Quotes &amp; Bib Excluded, Min 8 Words)
+              {t.benchmark.tableTitle}
             </h2>
           </div>
           <span className="cw-mono text-xs text-[var(--cw-ink-3)]">
-            Corpus: {REPORT.totalCorpusReferences} global references
+            {REPORT.totalCorpusReferences} {t.benchmark.kpiFullAbstracts}
           </span>
         </div>
 
@@ -653,15 +644,15 @@ export default function BenchmarkPage() {
             <thead>
               <tr className="border-b border-[var(--cw-rule)] bg-[var(--cw-paper-2)] text-[var(--cw-ink-3)] cw-mono uppercase text-[11px]">
                 <th className="py-3 px-4">#</th>
-                <th className="py-3 px-4">Sample Manuscript</th>
-                <th className="py-3 px-3 text-right">Words</th>
-                <th className="py-3 px-3 text-right">Turnitin GT</th>
-                <th className="py-3 px-3 text-right">Legacy v1.4</th>
-                <th className="py-3 px-3 text-right">v1.4 Err</th>
-                <th className="py-3 px-3 text-right">Calibrated v2.0</th>
-                <th className="py-3 px-3 text-right">v2.0 Err</th>
-                <th className="py-3 px-3 text-right">AI</th>
-                <th className="py-3 px-4 text-right">Action</th>
+                <th className="py-3 px-4">{t.benchmark.colSample}</th>
+                <th className="py-3 px-3 text-right">{t.benchmark.colWords}</th>
+                <th className="py-3 px-3 text-right">{t.benchmark.colTurnitinGt}</th>
+                <th className="py-3 px-3 text-right">{t.benchmark.colLegacy}</th>
+                <th className="py-3 px-3 text-right">{t.benchmark.colErr}</th>
+                <th className="py-3 px-3 text-right">{t.benchmark.colCalibrated}</th>
+                <th className="py-3 px-3 text-right">{t.benchmark.colErr}</th>
+                <th className="py-3 px-3 text-right">{t.benchmark.colAi}</th>
+                <th className="py-3 px-4 text-right">{t.benchmark.colAction}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--cw-rule)]">
@@ -713,7 +704,7 @@ export default function BenchmarkPage() {
                       href={`/studio?sample=${encodeURIComponent(row.id)}`}
                       className="cw-mono text-[11px] font-semibold text-[var(--cw-signal)] hover:underline whitespace-nowrap"
                     >
-                      Inspect
+                      {t.benchmark.inspectLink}
                     </Link>
                   </td>
                 </tr>
@@ -730,13 +721,12 @@ export default function BenchmarkPage() {
             <div className="flex items-center gap-2">
               <Database className="w-4 h-4 text-[var(--cw-signal)]" />
               <h2 className="cw-display text-lg font-bold text-[var(--cw-ink)]">
-                {corpusStats.total.toLocaleString()}-Reference Full-Abstract Corpus in GitHub
+                {corpusStats.total.toLocaleString()} {t.benchmark.corpusExplorerTitle}
               </h2>
             </div>
             <p className="text-xs text-[var(--cw-ink-3)]">
-              Harvested from Crossref, DOAJ, Europe PMC, OpenAIRE Graph, PLOS, HAL Open Archive,
-              DataCite, ACM/IEEE/arXiv, Garuda/ETD, and Wikipedia EN/ID across{' '}
-              {cloudResult?.manifest?.shardCount ?? 16} gzip-L9 shards.
+              Crossref, DOAJ, Europe PMC, OpenAIRE Graph, PLOS, HAL, DataCite, ACM/IEEE/arXiv,
+              Garuda/ETD, Wikipedia EN/ID ({cloudResult?.manifest?.shardCount ?? 16} shards).
             </p>
           </div>
 
@@ -747,17 +737,17 @@ export default function BenchmarkPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search title, author, DOI, repo..."
+                placeholder={t.benchmark.searchCorpusPlaceholder}
                 className="pl-8 pr-3 py-1.5 text-xs rounded-[5px] border border-[var(--cw-rule-2)] bg-[var(--cw-paper)] text-[var(--cw-ink)] w-56"
               />
             </div>
 
             {(
               [
-                ['all', `All (${corpusStats.total})`],
-                ['publications', `Publications (${corpusStats.publications})`],
-                ['internet', `Internet (${corpusStats.internet})`],
-                ['student_papers', `Student (${corpusStats.studentPapers})`],
+                ['all', `${t.benchmark.filterAllVenues} (${corpusStats.total})`],
+                ['publications', `${t.studio.publications} (${corpusStats.publications})`],
+                ['internet', `${t.studio.internetSources} (${corpusStats.internet})`],
+                ['student_papers', `${t.studio.studentPapers} (${corpusStats.studentPapers})`],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -805,7 +795,7 @@ export default function BenchmarkPage() {
                   rel="noopener noreferrer"
                   className="cw-mono text-[11px] text-[var(--cw-signal)] hover:underline inline-flex items-center gap-1"
                 >
-                  <span>Source</span>
+                  <span>{t.benchmark.sourceLink}</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
               </div>

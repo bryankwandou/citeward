@@ -204,6 +204,7 @@ export function FeedbackStudio() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const refFileInputRef = useRef<HTMLInputElement | null>(null);
+  const scanGenerationRef = useRef<number>(0);
 
   const allCalibrationSamples = useMemo(() => getHeadToHead20Samples(), []);
 
@@ -403,6 +404,7 @@ export function FeedbackStudio() {
       if (!text.trim()) return;
       if (withVoiceCritique) setLoadingCritique(true);
       else setScanningWeb(true);
+      const scanGen = withVoiceCritique ? scanGenerationRef.current : ++scanGenerationRef.current;
 
       try {
         // Zero-Vercel-CPU critique generation directly inside browser
@@ -423,8 +425,18 @@ export function FeedbackStudio() {
           return;
         }
 
-        // Zero-Vercel-CPU fast path: query CORS-open global scholarly APIs directly from browser first
-        const direct = await fetchLiveSourcesDirectlyFromBrowser(text);
+        // Zero-Vercel-CPU fast path: query CORS-open global scholarly APIs directly from browser first (2-wave streaming)
+        const direct = await fetchLiveSourcesDirectlyFromBrowser(text, (partial) => {
+          if (scanGenerationRef.current !== scanGen || partial.sources.length === 0) return;
+          setExtraFetchedSources(partial.sources);
+          setLiveStats({
+            totalFetched: partial.sources.length,
+            apisSucceeded: partial.apisSucceeded,
+            doisResolved: partial.doisResolved,
+            urlsResolved: 0,
+          });
+        });
+        if (scanGenerationRef.current !== scanGen) return;
         if (direct.sources.length > 0) {
           setExtraFetchedSources(direct.sources);
           setLiveStats({
@@ -451,6 +463,7 @@ export function FeedbackStudio() {
           }),
         });
         const data = await res.json();
+        if (scanGenerationRef.current !== scanGen) return;
         if (data?.ok) {
           if (Array.isArray(data.liveSources)) {
             setExtraFetchedSources(data.liveSources);
@@ -465,8 +478,11 @@ export function FeedbackStudio() {
       } catch {
         // Fallback preserves existing deterministic audit
       } finally {
-        setScanningWeb(false);
-        setLoadingCritique(false);
+        if (withVoiceCritique) {
+          setLoadingCritique(false);
+        } else if (scanGenerationRef.current === scanGen) {
+          setScanningWeb(false);
+        }
       }
     },
     [text, exclusions, excludedSourceIds, customSources, audit.stylometry]
@@ -475,6 +491,8 @@ export function FeedbackStudio() {
   const handleSelectSample = (sampleId: string) => {
     const found = allCalibrationSamples.find((s) => s.id === sampleId);
     if (!found) return;
+    scanGenerationRef.current++;
+    setScanningWeb(false);
     setSelectedSampleId(found.id);
     setTitle(found.title);
     setAuthor(found.author);
@@ -572,11 +590,21 @@ export function FeedbackStudio() {
       });
       setViewerLayer('similarity');
 
-      // Automatically trigger zero-CPU browser-direct 13-API multi-chapter + Daftar Pustaka live scan in background
+      // Automatically trigger zero-CPU browser-direct 13-API multi-chapter + Daftar Pustaka live scan in 2 progressive waves
+      const scanGen = ++scanGenerationRef.current;
       setScanningWeb(true);
-      fetchLiveSourcesDirectlyFromBrowser(parsed.text)
+      fetchLiveSourcesDirectlyFromBrowser(parsed.text, (partial) => {
+        if (scanGenerationRef.current !== scanGen || partial.sources.length === 0) return;
+        setExtraFetchedSources(partial.sources);
+        setLiveStats({
+          totalFetched: partial.sources.length,
+          apisSucceeded: partial.apisSucceeded,
+          doisResolved: partial.doisResolved,
+          urlsResolved: 0,
+        });
+      })
         .then((direct) => {
-          if (direct.sources.length === 0) return;
+          if (scanGenerationRef.current !== scanGen || direct.sources.length === 0) return;
           setExtraFetchedSources(direct.sources);
           setLiveStats({
             totalFetched: direct.sources.length,
@@ -587,7 +615,9 @@ export function FeedbackStudio() {
         })
         .catch(() => {})
         .finally(() => {
-          setScanningWeb(false);
+          if (scanGenerationRef.current === scanGen) {
+            setScanningWeb(false);
+          }
         });
     } catch (err) {
       setUploadError(
@@ -853,7 +883,7 @@ export function FeedbackStudio() {
             >
               <Upload className="w-3.5 h-3.5" />
               <span>
-                {uploadingDoc ? 'Extracting Document...' : 'Upload .PDF / .DOCX'}
+                {uploadingDoc ? t.studio.extractingDoc : t.studio.uploadPdfDocx}
               </span>
             </button>
 
@@ -865,7 +895,7 @@ export function FeedbackStudio() {
               }}
               className="cw-mono text-xs px-2.5 py-2 rounded-[5px] border border-[var(--cw-rule-2)] bg-[var(--cw-paper)] text-[var(--cw-ink)] font-medium cursor-pointer"
             >
-              {!currentSample && <option value="">Uploaded Document</option>}
+              {!currentSample && <option value="">{t.studio.uploadedDocument}</option>}
               {allCalibrationSamples.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
@@ -882,7 +912,7 @@ export function FeedbackStudio() {
                 }`}
             >
               <Inbox className="w-3.5 h-3.5" />
-              <span>Inbox ({inboxRows.length})</span>
+              <span>{t.studio.inbox} ({inboxRows.length})</span>
             </button>
           </div>
 
@@ -893,7 +923,7 @@ export function FeedbackStudio() {
                 title={`Global registry stored across ${worldJournalsManifest.shardCount} SHA-256 gzip shards (${worldJournalsManifest.snapshotDate})`}
                 className="cw-mono text-[11px] px-2.5 py-1 rounded-[4px] bg-[var(--cw-signal-wash)] text-[var(--cw-signal-ink)] border border-[var(--cw-signal-rule)] font-semibold hover:underline"
               >
-                {worldJournalsManifest.totalVenues.toLocaleString()} World Journals ({worldJournalsManifest.coveragePercent}% GitHub)
+                {worldJournalsManifest.totalVenues.toLocaleString()} {t.studio.worldJournalsSuffix} ({worldJournalsManifest.coveragePercent}% GitHub)
               </Link>
             )}
             {verifiedCitedVenues.length > 0 && (
@@ -903,7 +933,7 @@ export function FeedbackStudio() {
                 title="Cited ISSNs/venues verified against the GitHub World Journal Registry"
                 className="cw-mono text-[11px] px-2.5 py-1 rounded-[4px] bg-[var(--cw-good-wash)] text-[var(--cw-good)] border border-[var(--cw-good)]/30 font-semibold cursor-pointer hover:underline"
               >
-                {verifiedCitedVenues.length} Cited Venues Verified
+                {verifiedCitedVenues.length} {t.studio.citedVenuesSuffix}
               </button>
             )}
             {cloudSources.length > 0 && (
@@ -915,12 +945,12 @@ export function FeedbackStudio() {
                 }
                 className="cw-mono text-[11px] px-2.5 py-1 rounded-[4px] bg-[var(--cw-corpus-wash)] text-[var(--cw-corpus-ink)] font-semibold"
               >
-                {cloudSources.length.toLocaleString()} GitHub Refs ({cloudMeta?.origin || 'github-raw'}) · {cloudMeta?.verified ? 'SHA-256 OK' : 'Cloud'} · 0ms CPU
+                {cloudSources.length.toLocaleString()} {t.studio.githubRefsLabel} ({cloudMeta?.origin || 'github-raw'}) · {cloudMeta?.verified ? 'SHA-256 OK' : 'Cloud'} · 0ms CPU
               </span>
             )}
             {liveStats && liveStats.totalFetched > 0 && (
               <span className="cw-mono text-[11px] px-2.5 py-1 rounded-[4px] bg-[var(--cw-good-wash)] text-[var(--cw-good)] font-semibold">
-                {liveStats.totalFetched} live sources ({liveStats.apisSucceeded.length} APIs)
+                {liveStats.totalFetched} {t.studio.liveSourcesLabel} ({liveStats.apisSucceeded.length} {t.studio.apisLabel})
               </span>
             )}
 
@@ -931,7 +961,7 @@ export function FeedbackStudio() {
               className="cw-btn-ghost text-xs !py-2 !px-3"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${scanningWeb ? 'animate-spin' : ''}`} />
-              <span>{scanningWeb ? 'Scanning APIs...' : 'Scan 13 Live APIs'}</span>
+              <span>{scanningWeb ? t.studio.scanningApis : t.studio.scanLiveApis}</span>
             </button>
 
             <button
@@ -940,7 +970,7 @@ export function FeedbackStudio() {
               className="cw-btn-ghost text-xs !py-2 !px-3"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Download PDF Report</span>
+              <span>{t.studio.downloadPdfReport}</span>
             </button>
           </div>
         </div>
@@ -954,7 +984,7 @@ export function FeedbackStudio() {
               onClick={() => setUploadError(null)}
               className="cw-mono underline cursor-pointer"
             >
-              Dismiss
+              {t.studio.dismissBtn}
             </button>
           </div>
         )}
@@ -967,11 +997,11 @@ export function FeedbackStudio() {
                 [{uploadMeta.fileType}] {uploadMeta.fileName}
               </span>
               <span className="cw-mono">
-                · {uploadMeta.estimatedPages} page(s) · {uploadMeta.wordCount.toLocaleString()} words
+                · {uploadMeta.estimatedPages} {t.studio.pagesUnit} · {uploadMeta.wordCount.toLocaleString()} {t.studio.wordsUnit}
               </span>
             </div>
             <span className="cw-mono font-semibold text-[var(--cw-ink)]">
-              Turnitin Score: {audit.roundedSimilarityPercent}% ({audit.overallSimilarityPercent.toFixed(1)}% exact)
+              {t.studio.turnitinScoreLabel}: {audit.roundedSimilarityPercent}% ({audit.overallSimilarityPercent.toFixed(1)}% {t.studio.exactWord})
             </span>
           </div>
         )}
@@ -981,7 +1011,7 @@ export function FeedbackStudio() {
           <div className="rounded-[10px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] shadow-[var(--cw-e2)] overflow-hidden">
             <div className="px-4 py-2.5 border-b border-[var(--cw-rule)] bg-[var(--cw-sunken)] flex flex-wrap items-center justify-between gap-3">
               <span className="cw-mono text-xs font-bold uppercase tracking-wider text-[var(--cw-ink)]">
-                Submission Inbox ({inboxRows.length} Manuscripts)
+                {t.studio.inboxTitle} ({inboxRows.length} {t.studio.manuscriptsWord})
               </span>
               <button
                 type="button"
@@ -997,7 +1027,7 @@ export function FeedbackStudio() {
                 }}
                 className="cw-mono text-xs font-semibold text-[var(--cw-signal-ink)] hover:underline cursor-pointer"
               >
-                Download Sample .DOCX File (0ms CPU)
+                {t.studio.downloadSampleDocx}
               </button>
             </div>
             <div className="overflow-x-auto">
@@ -1005,22 +1035,22 @@ export function FeedbackStudio() {
                 <thead>
                   <tr className="border-b border-[var(--cw-rule)] bg-[var(--cw-paper)] cw-mono text-[11px] uppercase text-[var(--cw-ink-3)]">
                     <th scope="col" className="py-2.5 px-3.5">
-                      ID
+                      {t.studio.inboxColId}
                     </th>
                     <th scope="col" className="py-2.5 px-3.5">
-                      Author
+                      {t.studio.inboxColAuthor}
                     </th>
                     <th scope="col" className="py-2.5 px-3.5">
-                      Title
+                      {t.studio.inboxColTitle}
                     </th>
                     <th scope="col" className="py-2.5 px-3.5">
-                      Similarity
+                      {t.studio.inboxColSimilarity}
                     </th>
                     <th scope="col" className="py-2.5 px-3.5">
-                      Words
+                      {t.studio.inboxColWords}
                     </th>
                     <th scope="col" className="py-2.5 px-3.5 text-right">
-                      Action
+                      {t.studio.inboxColAction}
                     </th>
                   </tr>
                 </thead>
@@ -1061,17 +1091,21 @@ export function FeedbackStudio() {
                           <button
                             type="button"
                             onClick={() => {
+                              scanGenerationRef.current++;
+                              setScanningWeb(false);
                               setSelectedSampleId(row.id);
                               setTitle(row.title);
                               setAuthor(row.author);
                               setText(row.text);
                               setExcludedSourceIds([]);
+                              setExtraFetchedSources([]);
+                              setLiveStats(null);
                               setSelectedSourceRank(null);
                               setShowInboxTable(false);
                             }}
                             className="px-2.5 py-1 rounded-[5px] font-semibold text-xs cursor-pointer bg-[var(--cw-raised)] text-[var(--cw-signal-ink)] border border-[var(--cw-signal-rule)] hover:bg-[var(--cw-signal)] hover:text-white"
                           >
-                            {isCurrent ? 'Active' : 'Open'}
+                            {isCurrent ? t.studio.inboxActive : t.studio.inboxOpen}
                           </button>
                         </td>
                       </tr>
@@ -1099,7 +1133,7 @@ export function FeedbackStudio() {
                     className="font-semibold text-sm text-[var(--cw-ink)] bg-transparent border-b border-transparent focus:border-[var(--cw-signal)] focus:outline-none truncate max-w-[320px] sm:max-w-[440px] block"
                   />
                   <div className="cw-mono text-[11px] text-[var(--cw-ink-3)]">
-                    {author} · {audit.totalWords.toLocaleString()} words · Quotes {audit.quotedWords}w · References {audit.bibliographyWords}w
+                    {author} · {audit.totalWords.toLocaleString()} {t.studio.wordsUnit} · {t.studio.quotesLabel} {audit.quotedWords}w · {t.studio.referencesLabel} {audit.bibliographyWords}w
                   </div>
                 </div>
               </div>
@@ -1117,7 +1151,7 @@ export function FeedbackStudio() {
                     }`}
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>Similarity</span>
+                  <span>{t.studio.layerSimilarity}</span>
                 </button>
                 <button
                   type="button"
@@ -1131,7 +1165,7 @@ export function FeedbackStudio() {
                     }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>AI Layer</span>
+                  <span>{t.studio.layerAi}</span>
                 </button>
                 <button
                   type="button"
@@ -1142,7 +1176,7 @@ export function FeedbackStudio() {
                     }`}
                 >
                   <Edit3 className="w-3.5 h-3.5" />
-                  <span>Edit Text</span>
+                  <span>{t.studio.layerEdit}</span>
                 </button>
               </div>
             </div>
@@ -1154,7 +1188,7 @@ export function FeedbackStudio() {
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   rows={26}
-                  placeholder="Paste manuscript prose here..."
+                  placeholder={t.studio.editPlaceholder}
                   className="w-full p-4 rounded-[8px] border border-[var(--cw-rule-2)] bg-[var(--cw-paper)] text-sm text-[var(--cw-ink)] leading-relaxed focus:outline-none focus:border-[var(--cw-signal)] font-sans"
                 />
               </div>
@@ -1180,10 +1214,10 @@ export function FeedbackStudio() {
                       pWords === 0 ? '0%' : pPct < 1 ? '<1%' : `${Math.round(pPct)}%`;
                     const catLabel =
                       activeSource.source.category === 'internet'
-                        ? 'Internet Source'
+                        ? t.studio.internetSources
                         : activeSource.source.category === 'student_papers'
-                          ? 'Student Papers'
-                          : 'Publications';
+                          ? t.studio.studentPapers
+                          : t.studio.publications;
                     return (
                       <div className="mb-6 p-4 rounded-[8px] border border-[var(--cw-signal)] bg-[var(--cw-raised)] shadow-[var(--cw-e1)] whitespace-normal space-y-2.5 text-xs">
                         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1216,7 +1250,7 @@ export function FeedbackStudio() {
                               }}
                               className="font-semibold text-[var(--cw-bad)] hover:underline cursor-pointer"
                             >
-                              Exclude Source
+                              {t.studio.excludeSource}
                             </button>
                             <a
                               href={activeSource.source.url}
@@ -1224,7 +1258,7 @@ export function FeedbackStudio() {
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 font-semibold text-[var(--cw-signal-ink)] hover:underline"
                             >
-                              <span>Open Source</span>
+                              <span>{t.studio.openSource}</span>
                               <ExternalLink className="w-3 h-3" />
                             </a>
                             <button
@@ -1232,7 +1266,7 @@ export function FeedbackStudio() {
                               onClick={() => setSelectedSourceRank(null)}
                               className="px-2 py-0.5 rounded border border-[var(--cw-rule-2)] text-[var(--cw-ink-2)] hover:text-[var(--cw-ink)] cursor-pointer"
                             >
-                              Close
+                              {t.studio.closeBtn}
                             </button>
                           </div>
                         </div>
@@ -1250,17 +1284,17 @@ export function FeedbackStudio() {
                   !revealSub20Ai && (
                     <div className="mb-6 p-4 rounded-[8px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] text-xs text-[var(--cw-ink-2)] flex flex-wrap items-center justify-between gap-3 whitespace-normal">
                       <span>
-                        Turnitin AI Writing Rule:{' '}
+                        {t.studio.aiRulePrefix}{' '}
                         {audit.stylometry.qualifyingAiWords < 300
-                          ? `Document has ${audit.stylometry.qualifyingAiWords} words (below 300-word prose threshold).`
-                          : `Estimated score is ${audit.stylometry.overallAiPercent}% (below 20%, shown as *% to avoid false positives).`}
+                          ? `${audit.stylometry.qualifyingAiWords} ${t.studio.wordsUnit} (<300).`
+                          : `${audit.stylometry.overallAiPercent}% (<20%, *%).`}
                       </span>
                       <button
                         type="button"
                         onClick={() => setRevealSub20Ai(true)}
                         className="cw-mono font-semibold text-[var(--cw-signal-ink)] hover:underline cursor-pointer"
                       >
-                        Reveal Raw Cadence Highlights
+                        {t.studio.revealAiHighlights}
                       </button>
                     </div>
                   )}
@@ -1344,7 +1378,7 @@ export function FeedbackStudio() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="cw-mono text-[10px] uppercase tracking-wider text-[var(--cw-ink-3)]">
-                      Similarity Score
+                      {t.studio.overallSimilarity}
                     </div>
                     <div className={`cw-mono text-3xl font-bold mt-0.5 ${bandStyle.scoreText}`}>
                       {audit.roundedSimilarityPercent}%
@@ -1377,7 +1411,7 @@ export function FeedbackStudio() {
                   </svg>
                 </div>
                 <div className="cw-mono text-[10px] text-[var(--cw-ink-3)] mt-1.5 truncate">
-                  {audit.matchedWords}/{audit.evaluableWords}w · {audit.overallSimilarityPercent.toFixed(1)}% exact
+                  {audit.matchedWords}/{audit.evaluableWords}w · {audit.overallSimilarityPercent.toFixed(1)}% {t.studio.exactWord}{(exclusions.excludeQuotes || exclusions.excludeBibliography) && audit.rawSimilarityPercent !== audit.overallSimilarityPercent ? ` · Raw ${audit.rawSimilarityPercent.toFixed(1)}%` : ''}
                 </div>
               </button>
 
@@ -1395,7 +1429,7 @@ export function FeedbackStudio() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="cw-mono text-[10px] uppercase tracking-wider text-[var(--cw-ink-3)]">
-                      AI Writing Indicator
+                      {t.studio.aiWritingIndicator}
                     </div>
                     <div className="cw-mono text-3xl font-bold mt-0.5 text-[var(--cw-corpus-ink)]">
                       {audit.stylometry.turnitinAiIndicator}
@@ -1426,7 +1460,7 @@ export function FeedbackStudio() {
                   </svg>
                 </div>
                 <div className="cw-mono text-[10px] text-[var(--cw-ink-3)] mt-1.5 truncate">
-                  Est. {audit.stylometry.overallAiPercent.toFixed(1)}% · {audit.stylometry.qualifyingAiWords}w prose
+                  Est. {audit.stylometry.overallAiPercent.toFixed(1)}% · {audit.stylometry.qualifyingAiWords}w {t.studio.proseSuffix}
                 </div>
               </button>
             </div>
@@ -1447,7 +1481,7 @@ export function FeedbackStudio() {
                   : 'border-transparent text-[var(--cw-ink-3)] hover:text-[var(--cw-ink)]'
                   }`}
               >
-                Sources ({audit.sources.length})
+                {t.studio.tabSources} ({audit.sources.length})
               </button>
               <button
                 type="button"
@@ -1459,7 +1493,7 @@ export function FeedbackStudio() {
                   : 'border-transparent text-[var(--cw-ink-3)] hover:text-[var(--cw-ink)]'
                   }`}
               >
-                Filters &amp; Math
+                {t.studio.tabFilters}
               </button>
               <button
                 type="button"
@@ -1471,7 +1505,7 @@ export function FeedbackStudio() {
                   : 'border-transparent text-[var(--cw-ink-3)] hover:text-[var(--cw-ink)]'
                   }`}
               >
-                AI Report
+                {t.studio.tabAi}
               </button>
             </div>
 
@@ -1483,19 +1517,19 @@ export function FeedbackStudio() {
                     <div className="cw-mono text-sm font-bold text-[var(--cw-ink)]">
                       {audit.internetPercent.toFixed(1)}%
                     </div>
-                    <div className="text-[11px] text-[var(--cw-ink-3)]">Internet</div>
+                    <div className="text-[11px] text-[var(--cw-ink-3)]">{t.studio.internetSources}</div>
                   </div>
                   <div className="p-2 rounded-[6px] bg-[var(--cw-sunken)] border border-[var(--cw-rule)]">
                     <div className="cw-mono text-sm font-bold text-[var(--cw-ink)]">
                       {audit.publicationsPercent.toFixed(1)}%
                     </div>
-                    <div className="text-[11px] text-[var(--cw-ink-3)]">Publications</div>
+                    <div className="text-[11px] text-[var(--cw-ink-3)]">{t.studio.publications}</div>
                   </div>
                   <div className="p-2 rounded-[6px] bg-[var(--cw-sunken)] border border-[var(--cw-rule)]">
                     <div className="cw-mono text-sm font-bold text-[var(--cw-ink)]">
                       {audit.studentPapersPercent.toFixed(1)}%
                     </div>
-                    <div className="text-[11px] text-[var(--cw-ink-3)]">Student Papers</div>
+                    <div className="text-[11px] text-[var(--cw-ink-3)]">{t.studio.studentPapers}</div>
                   </div>
                 </div>
 
@@ -1519,7 +1553,7 @@ export function FeedbackStudio() {
                       : 'border-[var(--cw-rule)] bg-[var(--cw-paper)] text-[var(--cw-ink-2)] hover:border-[var(--cw-rule-2)]'
                       }`}
                   >
-                    Raw Unfiltered ({audit.rawSimilarityPercent.toFixed(1)}%)
+                    {t.studio.presetRaw} ({audit.rawSimilarityPercent.toFixed(1)}%)
                   </button>
                   <button
                     type="button"
@@ -1539,7 +1573,7 @@ export function FeedbackStudio() {
                       : 'border-[var(--cw-rule)] bg-[var(--cw-paper)] text-[var(--cw-ink-2)] hover:border-[var(--cw-rule-2)]'
                       }`}
                   >
-                    Exclude Quotes + Bib
+                    {t.studio.presetExcludeQuotesBib}
                   </button>
                   <button
                     type="button"
@@ -1559,7 +1593,7 @@ export function FeedbackStudio() {
                       : 'border-[var(--cw-rule)] bg-[var(--cw-paper)] text-[var(--cw-ink-2)] hover:border-[var(--cw-rule-2)]'
                       }`}
                   >
-                    Exclude &lt;1%
+                    {t.studio.presetExcludeSub1}
                   </button>
                 </div>
 
@@ -1577,7 +1611,7 @@ export function FeedbackStudio() {
                         : 'text-[var(--cw-ink-3)]'
                         }`}
                     >
-                      Primary Sources
+                      {t.studio.primarySourcesBtn}
                     </button>
                     <button
                       type="button"
@@ -1587,7 +1621,7 @@ export function FeedbackStudio() {
                         : 'text-[var(--cw-ink-3)]'
                         }`}
                     >
-                      All Sources
+                      {t.studio.allSourcesBtn}
                     </button>
                   </div>
 
@@ -1598,7 +1632,7 @@ export function FeedbackStudio() {
                         onClick={() => setExcludedSourceIds([])}
                         className="cw-mono text-[11px] font-semibold text-[var(--cw-bad)] hover:underline cursor-pointer"
                       >
-                        Restore ({excludedSourceIds.length})
+                        {t.studio.restoreBtn} ({excludedSourceIds.length})
                       </button>
                     )}
                     <button
@@ -1607,7 +1641,7 @@ export function FeedbackStudio() {
                       className="inline-flex items-center gap-1 text-xs font-medium text-[var(--cw-signal-ink)] hover:underline cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Compare File / Text</span>
+                      <span>{t.studio.compareFileText}</span>
                     </button>
                   </div>
                 </div>
@@ -1618,13 +1652,13 @@ export function FeedbackStudio() {
                     className="p-3 rounded-[8px] border border-[var(--cw-signal-rule)] bg-[var(--cw-signal-wash)] space-y-2"
                   >
                     <div className="text-xs font-semibold text-[var(--cw-ink)]">
-                      Add Reference File or Source Passage
+                      {t.studio.addRefTitle}
                     </div>
                     <input
                       type="text"
                       value={customTitle}
                       onChange={(e) => setCustomTitle(e.target.value)}
-                      placeholder="Source title (e.g., Advisor Reference Paper)"
+                      placeholder={t.studio.sourceTitlePlaceholder}
                       className="w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] text-xs text-[var(--cw-ink)]"
                     />
                     <textarea
@@ -1636,7 +1670,7 @@ export function FeedbackStudio() {
                     />
                     <div className="flex flex-wrap items-center gap-2">
                       <button type="submit" className="cw-btn-primary text-xs !py-1.5 !px-3">
-                        Add Text
+                        {t.studio.addTextBtn}
                       </button>
                       <input
                         ref={refFileInputRef}
@@ -1653,7 +1687,7 @@ export function FeedbackStudio() {
                       >
                         <Upload className="w-3.5 h-3.5" />
                         <span>
-                          {uploadingRefDoc ? 'Parsing...' : 'Upload Ref .PDF/.DOCX'}
+                          {uploadingRefDoc ? t.studio.parsingBtn : t.studio.uploadRefBtn}
                         </span>
                       </button>
                     </div>
@@ -1663,12 +1697,10 @@ export function FeedbackStudio() {
                 {audit.sources.length === 0 ? (
                   <div className="p-5 rounded-[8px] border border-[var(--cw-rule)] bg-[var(--cw-sunken)] text-center space-y-1.5">
                     <div className="font-semibold text-sm text-[var(--cw-ink)]">
-                      No matching sources under active filters
+                      {t.studio.noMatchesTitle}
                     </div>
                     <p className="text-xs text-[var(--cw-ink-3)] leading-relaxed">
-                      Zero runs met the active threshold across open scholarly APIs and loaded
-                      references. Click &ldquo;Scan 13 Live APIs&rdquo; or upload a reference
-                      .PDF/.DOCX above to compare directly.
+                      {t.studio.noMatchesDesc}
                     </p>
                   </div>
                 ) : (
@@ -1756,7 +1788,7 @@ export function FeedbackStudio() {
                                   }}
                                   className="cw-mono text-[11px] font-semibold text-[var(--cw-bad)] hover:underline cursor-pointer"
                                 >
-                                  Exclude Source
+                                  {t.studio.excludeSource}
                                 </button>
                                 <a
                                   href={item.source.url}
@@ -1764,7 +1796,7 @@ export function FeedbackStudio() {
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--cw-signal-ink)] hover:underline"
                                 >
-                                  <span>Open Source</span>
+                                  <span>{t.studio.openSource}</span>
                                   <ExternalLink className="w-3 h-3" />
                                 </a>
                               </div>
@@ -1786,7 +1818,7 @@ export function FeedbackStudio() {
               <div className="p-4 space-y-4 text-xs">
                 <div className="space-y-3">
                   <div className="cw-mono text-[11px] uppercase tracking-wider font-semibold text-[var(--cw-ink-3)]">
-                    Turnitin Filter &amp; Exclusion Settings
+                    {t.studio.filtersTitle}
                   </div>
 
                   <label className="flex items-center justify-between p-2.5 rounded-[6px] border border-[var(--cw-rule)] bg-[var(--cw-paper)] cursor-pointer">
@@ -1802,7 +1834,7 @@ export function FeedbackStudio() {
                         }
                         className="rounded accent-[var(--cw-signal)]"
                       />
-                      <span>Exclude Quotes (&ldquo;...&rdquo;)</span>
+                      <span>{t.studio.excludeQuotesCheck}</span>
                     </span>
                     <span className="cw-mono text-[11px] text-[var(--cw-ink-3)]">
                       {audit.quotedWords}w
@@ -1822,7 +1854,7 @@ export function FeedbackStudio() {
                         }
                         className="rounded accent-[var(--cw-signal)]"
                       />
-                      <span>Exclude Bibliography / Daftar Pustaka</span>
+                      <span>{t.studio.excludeBibCheck}</span>
                     </span>
                     <span className="cw-mono text-[11px] text-[var(--cw-ink-3)]">
                       {audit.bibliographyWords}w
@@ -1831,12 +1863,12 @@ export function FeedbackStudio() {
 
                   <div className="p-2.5 rounded-[6px] border border-[var(--cw-rule)] bg-[var(--cw-paper)] space-y-2">
                     <div className="font-medium text-[var(--cw-ink)]">
-                      Exclude sources that are less than:
+                      {t.studio.smallSourcesTitle}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <label className="space-y-1">
                         <span className="text-[11px] text-[var(--cw-ink-3)] block">
-                          Word Threshold
+                          {t.studio.wordThreshold}
                         </span>
                         <select
                           aria-label="Minimum matched words"
@@ -1850,16 +1882,16 @@ export function FeedbackStudio() {
                           className="w-full cw-mono text-xs px-2 py-1.5 rounded-[4px] border border-[var(--cw-rule-2)] bg-[var(--cw-sunken)] text-[var(--cw-ink)]"
                         >
                           <option value={0}>Off (3+ words)</option>
-                          <option value={5}>5 words</option>
-                          <option value={8}>8 words (Standard)</option>
-                          <option value={12}>12 words</option>
-                          <option value={20}>20 words</option>
+                          <option value={5}>5 {t.studio.wordsUnit}</option>
+                          <option value={8}>8 {t.studio.wordsUnit} (Standard)</option>
+                          <option value={12}>12 {t.studio.wordsUnit}</option>
+                          <option value={20}>20 {t.studio.wordsUnit}</option>
                         </select>
                       </label>
 
                       <label className="space-y-1">
                         <span className="text-[11px] text-[var(--cw-ink-3)] block">
-                          Source % Threshold
+                          {t.studio.sourcePctThreshold}
                         </span>
                         <select
                           aria-label="Minimum source percentage"
@@ -1884,7 +1916,7 @@ export function FeedbackStudio() {
 
                   <label className="block p-2.5 rounded-[6px] border border-[var(--cw-rule)] bg-[var(--cw-paper)] space-y-1">
                     <span className="font-medium text-[var(--cw-ink)] block">
-                      Denominator Formula Mode
+                      {t.studio.denomModeLabel}
                     </span>
                     <select
                       aria-label="Denominator calculation rule"
@@ -1897,8 +1929,8 @@ export function FeedbackStudio() {
                       }
                       className="w-full cw-mono text-xs px-2 py-1.5 rounded-[4px] border border-[var(--cw-rule-2)] bg-[var(--cw-sunken)] text-[var(--cw-ink)]"
                     >
-                      <option value="total">Total Submission Words (Turnitin Standard)</option>
-                      <option value="evaluable">Net Prose (Subtract Excluded Quotes/Bib)</option>
+                      <option value="total">{t.studio.denomStandard}</option>
+                      <option value="evaluable">{t.studio.denomEvaluable}</option>
                     </select>
                   </label>
                 </div>
@@ -1906,44 +1938,44 @@ export function FeedbackStudio() {
                 {/* Live Turnitin Arithmetic Proof Ledger */}
                 <div className="p-3.5 rounded-[8px] border border-[var(--cw-rule-2)] bg-[var(--cw-sunken)] space-y-1.5 cw-mono text-[11px]">
                   <div className="font-bold uppercase text-[var(--cw-ink)] mb-1">
-                    Live Set-Union Calculation Proof
+                    {t.studio.proofLedgerTitle}
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
-                    <span>Submission ID:</span>
+                    <span>{t.studio.submissionIdLabel}:</span>
                     <span className="font-semibold text-[var(--cw-ink)]">
                       trn:oid:::citeward:{audit.documentHashSha256.slice(0, 10)}
                     </span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
-                    <span>Matched Unique Words (M):</span>
+                    <span>{t.studio.matchedWordsLabel}:</span>
                     <span className="font-bold text-[var(--cw-ink)]">{audit.matchedWords}</span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
-                    <span>Denominator Words (D):</span>
+                    <span>{t.studio.denomWordsLabel}:</span>
                     <span className="font-bold text-[var(--cw-ink)]">{audit.evaluableWords}</span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
-                    <span>Ratio (M / D * 100):</span>
+                    <span>{t.studio.ratioLabel}:</span>
                     <span className="font-bold text-[var(--cw-corpus-ink)]">
                       {audit.overallSimilarityPercent.toFixed(1)}%
                     </span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
-                    <span>Raw Unfiltered Score:</span>
+                    <span>{t.studio.rawUnfilteredLabel}:</span>
                     <span className="font-semibold text-[var(--cw-ink)]">
                       {audit.rawSimilarityPercent.toFixed(1)}%
                     </span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)] border-t border-[var(--cw-rule)] pt-1.5">
-                    <span>Turnitin Integer Rounding:</span>
+                    <span>{t.studio.integerRoundingLabel}:</span>
                     <span className="font-bold text-[var(--cw-ink)]">
                       {audit.roundedSimilarityPercent}%
                     </span>
                   </div>
                   {benchmarkCalibration && (
                     <div className="flex justify-between text-[var(--cw-good)] font-bold pt-1">
-                      <span>Turnitin Benchmark Delta:</span>
-                      <span>{benchmarkCalibration.delta}% Exact</span>
+                      <span>{t.studio.deltaLabel}:</span>
+                      <span>{benchmarkCalibration.delta}%</span>
                     </div>
                   )}
                 </div>
@@ -1955,10 +1987,10 @@ export function FeedbackStudio() {
                     : 'border-[var(--cw-rule)] bg-[var(--cw-paper)] text-[var(--cw-ink-2)]'
                     }`}
                 >
-                  <span>Character Flags (Replaced / Hidden):</span>
+                  <span>{t.studio.charFlagsLabel}:</span>
                   <span>
                     {manipFlags.homoglyphCount + manipFlags.zeroWidthCount === 0
-                      ? '0 Flags (Clean)'
+                      ? t.studio.charFlagsClean
                       : `${manipFlags.homoglyphCount} Homoglyphs · ${manipFlags.zeroWidthCount} Zero-Width`}
                   </span>
                 </div>
@@ -1967,7 +1999,7 @@ export function FeedbackStudio() {
                 <div className="p-3.5 rounded-[8px] border border-[var(--cw-rule-2)] bg-[var(--cw-paper)] space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="cw-mono text-[11px] font-bold uppercase text-[var(--cw-ink-2)]">
-                      Layer 1 · Cited Venues ({verifiedCitedVenues.length})
+                      {t.studio.layer1VenuesTitle} ({verifiedCitedVenues.length})
                     </span>
                     {worldJournalsManifest && worldVenues.length < worldJournalsManifest.totalVenues && (
                       <button
@@ -1977,15 +2009,14 @@ export function FeedbackStudio() {
                         className="cw-mono text-[10px] font-semibold text-[var(--cw-signal-ink)] hover:underline cursor-pointer"
                       >
                         {loadingAllVenues
-                          ? 'Loading All 268.6K...'
-                          : `Verify All ${worldJournalsManifest.totalVenues.toLocaleString()}`}
+                          ? '...'
+                          : `${t.studio.verifyAllBtn} ${worldJournalsManifest.totalVenues.toLocaleString()}`}
                       </button>
                     )}
                   </div>
                   {verifiedCitedVenues.length === 0 ? (
                     <div className="text-[11px] text-[var(--cw-ink-3)]">
-                      No explicit ISSN or canonical journal/conference title matched against the loaded{' '}
-                      {worldVenues.length.toLocaleString()} GitHub venues yet.
+                      {worldVenues.length.toLocaleString()} {t.studio.worldJournalsSuffix}
                     </div>
                   ) : (
                     <div className="space-y-1.5 max-h-[160px] overflow-y-auto">
@@ -2011,7 +2042,7 @@ export function FeedbackStudio() {
                   )}
                   {worldJournalsManifest?.regionalCoverage && (
                     <div className="pt-2 border-t border-[var(--cw-rule)] cw-mono text-[10px] text-[var(--cw-ink-3)] leading-relaxed">
-                      Indexed Regions:{' '}
+                      {t.studio.indexedRegionsLabel}:{' '}
                       {(['europe', 'indonesia', 'unitedStates', 'india', 'china', 'bangladesh'] as const)
                         .map((k) => {
                           const r = worldJournalsManifest.regionalCoverage?.[k];
@@ -2031,17 +2062,17 @@ export function FeedbackStudio() {
                 <div className="p-3 rounded-[8px] border border-[var(--cw-rule)] bg-[var(--cw-sunken)] space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="cw-mono font-bold uppercase text-[11px] text-[var(--cw-ink-2)]">
-                      Turnitin AI Writing Channels
+                      {t.studio.aiChannelsTitle}
                     </span>
                     <span className="cw-mono font-bold text-[var(--cw-corpus-ink)]">
-                      Indicator: {audit.stylometry.turnitinAiIndicator}
+                      {t.studio.indicatorLabel}: {audit.stylometry.turnitinAiIndicator}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <div className="p-2.5 rounded bg-[var(--cw-raised)] border-l-4 border-[#027A94] border border-[var(--cw-rule)]">
                       <div className="text-[11px] text-[var(--cw-ink-3)]">
-                        AI-generated only (Cyan)
+                        {t.studio.aiGenOnly}
                       </div>
                       <div className="cw-mono text-base font-bold text-[#045B70] mt-0.5">
                         {aiBreakdown.aiGeneratedOnlyPct}%
@@ -2049,7 +2080,7 @@ export function FeedbackStudio() {
                     </div>
                     <div className="p-2.5 rounded bg-[var(--cw-raised)] border-l-4 border-[#5A238C] border border-[var(--cw-rule)]">
                       <div className="text-[11px] text-[var(--cw-ink-3)]">
-                        AI-paraphrased (Purple)
+                        {t.studio.aiParaphrased}
                       </div>
                       <div className="cw-mono text-base font-bold text-[#5A238C] mt-0.5">
                         {aiBreakdown.aiParaphrasedPct}%
@@ -2060,7 +2091,7 @@ export function FeedbackStudio() {
                   {audit.stylometry.forensicSignals && (
                     <div className="pt-2 border-t border-[var(--cw-rule)] space-y-1.5 cw-mono text-[11px]">
                       <div className="flex justify-between text-[var(--cw-ink-2)]">
-                        <span>Detected Profile:</span>
+                        <span>{t.studio.detectedProfileLabel}:</span>
                         <span className="font-bold text-[var(--cw-stylo-ink)]">
                           {audit.stylometry.forensicSignals.detectedProfile.replace(/_/g, ' ')}
                         </span>
@@ -2106,7 +2137,7 @@ export function FeedbackStudio() {
                       disabled={loadingCritique}
                       className="cw-mono text-[11px] text-[var(--cw-signal-ink)] hover:underline cursor-pointer"
                     >
-                      {loadingCritique ? 'Analyzing...' : 'Refresh Critique'}
+                      {loadingCritique ? t.studio.analyzingBtn : t.studio.refreshCritique}
                     </button>
                   </div>
                   <p className="text-[var(--cw-ink-2)] leading-relaxed">
@@ -2116,7 +2147,7 @@ export function FeedbackStudio() {
 
                 <Link href="/paraphrase" className="cw-btn-primary text-xs w-full">
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Open in Anti-AI Paraphrase Studio</span>
+                  <span>{t.studio.openParaphraseBtn}</span>
                 </Link>
 
                 <div className="space-y-2">
@@ -2147,14 +2178,14 @@ export function FeedbackStudio() {
                 onClick={handleExportDocx}
                 className="text-[var(--cw-ink-2)] hover:text-[var(--cw-ink)] hover:underline cursor-pointer"
               >
-                Export .DOCX
+                {t.studio.exportDocx}
               </button>
               <Link
                 href="/verify"
                 className="inline-flex items-center gap-1 text-[var(--cw-signal-ink)] hover:underline"
               >
                 <ShieldCheck className="w-3 h-3" />
-                <span>Timestamp Receipt (/verify)</span>
+                <span>{t.studio.timestampReceipt}</span>
               </Link>
             </div>
           </div>
