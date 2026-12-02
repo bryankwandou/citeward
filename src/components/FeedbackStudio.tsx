@@ -19,15 +19,14 @@ import {
 import { CorpusSource, SAMPLE_MANUSCRIPTS } from '@/lib/corpus';
 import { getHeadToHead20Samples } from '@/lib/head-to-head-benchmark';
 import {
-  crossVerifyDocumentVenues,
-  loadVerifiedShardedCloudCorpus,
-  loadVerifiedWorldJournalsShards,
   ShardVerificationResult,
+  VerifiedVenueMatch,
   WorldJournalsManifest,
-  WorldJournalVenue,
 } from '@/lib/cloud-corpus-loader';
 import {
+  ApiProvenanceEntry,
   createDocxBlobInBrowser,
+  FEDERATED_API_DIRECTORY,
   fetchLiveSourcesDirectlyFromBrowser,
   parseDocumentInBrowser,
 } from '@/lib/browser-document-parser';
@@ -36,9 +35,13 @@ import {
   ExclusionOptions,
   IntegrityAuditResult,
   MatchSpan,
-  prewarmInvertedIndexChunk,
   runManuscriptAudit,
+  SentenceStylometry,
 } from '@/lib/similarity-engine';
+import type {
+  WorkerInMessage,
+  WorkerOutMessage,
+} from '@/lib/audit-worker-protocol';
 import { scanDocumentManipulations } from '@/lib/forensics-and-ecosystem';
 import { useI18n } from '@/lib/i18n';
 
@@ -129,6 +132,108 @@ interface LiveStats {
   apisSucceeded: string[];
   doisResolved: number;
   urlsResolved: number;
+  apiProvenance?: ApiProvenanceEntry[];
+  uniqueVenuesCount?: number;
+  uniqueVenuesSample?: string[];
+}
+
+const stripColon = (label: string) => label.replace(/:+\s*$/, '');
+
+const AI_PROOF_PRESETS = {
+  idAi: {
+    id: 'proof-id-ai',
+    title: 'Uji Deteksi AI Bahasa Indonesia (Sintetik Akademik)',
+    author: 'Kalibrasi Stilometri ID',
+    text: 'Dalam era transformasi digital yang berkembang pesat, penerapan sistem kecerdasan buatan memainkan peran krusial dalam meningkatkan efisiensi evaluasi bisnis. Selain itu, para pemangku kepentingan di sektor teknologi finansial perlu menavigasi berbagai regulasi yang kompleks guna memastikan kepatuhan operasional secara menyeluruh. Lebih lanjut, hal ini menunjukkan bahwa integrasi arsitektur multi-agen mampu memberikan analisis komprehensif terhadap kelayakan model bisnis secara sistematis. Dengan demikian, penelitian ini bertujuan untuk merancang kerangka kerja terstruktur yang menggabungkan analisis pasar, pemetaan risiko, dan penilaian kepatuhan secara holistik. Oleh karena itu, pendekatan ini diharapkan dapat memberikan kontribusi signifikan bagi pengembangan ekosistem industri keuangan digital di Indonesia secara berkelanjutan.\n\n'.repeat(4),
+  },
+  enAi: {
+    id: 'proof-en-ai',
+    title: 'English LLM Academic Synthesis Specimen',
+    author: 'Stylometry Calibration EN',
+    text: 'In the rapidly evolving landscape of contemporary higher education, the integration of automated analytical frameworks plays a pivotal role in shaping institutional governance. Furthermore, stakeholders across academic institutions must navigate a complex tapestry of regulatory expectations while fostering an environment of continuous innovation. Moreover, it is important to note that operational transparency serves as a foundational pillar for sustainable organizational transformation. Consequently, universities must adopt a holistic understanding of digital integrity platforms before scaling institutional deployment. In conclusion, the future of academic administration relies heavily on the responsible adoption of transparent verification mechanisms.\n\n'.repeat(4),
+  },
+  humanEmpirical: {
+    id: 'proof-human-empirical',
+    title: SAMPLE_MANUSCRIPTS[2].title,
+    author: SAMPLE_MANUSCRIPTS[2].author,
+    text: SAMPLE_MANUSCRIPTS[2].text,
+  },
+};
+
+/**
+ * Aligns unwrapped stylometry sentences back onto raw document character offsets
+ * monotonically so PDF line-wrapped or front-matter-filtered documents never slice mid-word.
+ */
+function alignSentencesToRawText(
+  rawText: string,
+  sentences: SentenceStylometry[]
+): Array<{ start: number; end: number; sentence: SentenceStylometry }> {
+  const aligned: Array<{ start: number; end: number; sentence: SentenceStylometry }> = [];
+  let cursor = 0;
+
+  for (const s of sentences) {
+    const clean = s.text.trim();
+    if (!clean) continue;
+
+    if (
+      s.startChar >= cursor &&
+      s.endChar <= rawText.length &&
+      rawText.slice(s.startChar, s.endChar) === clean
+    ) {
+      aligned.push({ start: s.startChar, end: s.endChar, sentence: s });
+      cursor = s.endChar;
+      continue;
+    }
+
+    const prefix28 = clean.slice(0, Math.min(28, clean.length));
+    const directHit = rawText.indexOf(prefix28, cursor);
+    if (directHit !== -1) {
+      if (rawText.slice(directHit, directHit + clean.length) === clean) {
+        aligned.push({ start: directHit, end: directHit + clean.length, sentence: s });
+        cursor = directHit + clean.length;
+        continue;
+      }
+      const tailSlice = clean.slice(Math.max(0, clean.length - 18)).trim();
+      const tailHit = tailSlice
+        ? rawText.indexOf(tailSlice, directHit + prefix28.length - 2)
+        : -1;
+      if (tailHit !== -1 && tailHit - directHit <= clean.length + 80) {
+        const end = tailHit + tailSlice.length;
+        aligned.push({ start: directHit, end, sentence: s });
+        cursor = end;
+        continue;
+      }
+    }
+
+    // Fallback: tolerant whitespace regex over first 3 words and last 2 words
+    const tokList = clean.match(/[\p{L}\p{N}]+/gu) || [];
+    if (tokList.length >= 4) {
+      const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const headPattern = tokList.slice(0, 3).map(esc).join('[\\s\\p{P}]*');
+      try {
+        const re = new RegExp(headPattern, 'u');
+        const sub = rawText.slice(cursor, Math.min(rawText.length, cursor + 16000));
+        const hm = re.exec(sub);
+        if (hm) {
+          const start = cursor + hm.index;
+          const tailWords = tokList.slice(-2);
+          const tailRe = new RegExp(tailWords.map(esc).join('[\\s\\p{P}]*'), 'u');
+          const tailWindow = rawText.slice(
+            start + hm[0].length,
+            Math.min(rawText.length, start + clean.length + 140)
+          );
+          const tm = tailRe.exec(tailWindow);
+          const end = tm
+            ? start + hm[0].length + tm.index + tm[0].length + (/[.!?;"”']/.test(rawText[start + hm[0].length + tm.index + tm[0].length] || '') ? 1 : 0)
+            : Math.min(rawText.length, start + clean.length);
+          aligned.push({ start, end, sentence: s });
+          cursor = end;
+        }
+      } catch {}
+    }
+  }
+
+  return aligned;
 }
 
 export function FeedbackStudio() {
@@ -140,7 +245,6 @@ export function FeedbackStudio() {
 
   const [viewerLayer, setViewerLayer] = useState<'similarity' | 'ai' | 'edit'>('similarity');
   const [activeTab, setActiveTab] = useState<'sources' | 'filters' | 'ai'>('sources');
-  const [revealSub20Ai, setRevealSub20Ai] = useState<boolean>(false);
 
   const [exclusions, setExclusions] = useState<ExclusionOptions>({
     excludeQuotes: true,
@@ -157,16 +261,30 @@ export function FeedbackStudio() {
   const [showCustomForm, setShowCustomForm] = useState<boolean>(false);
   const [uploadingRefDoc, setUploadingRefDoc] = useState<boolean>(false);
 
-  const [cloudSources, setCloudSources] = useState<CorpusSource[]>([]);
   const [cloudMeta, setCloudMeta] = useState<{
     origin: string;
     verified: boolean;
     shards: ShardVerificationResult[];
   } | null>(null);
+  const [indexedRefCount, setIndexedRefCount] = useState<number>(0);
   const [worldJournalsManifest, setWorldJournalsManifest] =
     useState<WorldJournalsManifest | null>(null);
-  const [worldVenues, setWorldVenues] = useState<WorldJournalVenue[]>([]);
+  const [loadedVenueCount, setLoadedVenueCount] = useState<number>(0);
+  const [verifiedCitedVenues, setVerifiedCitedVenues] = useState<VerifiedVenueMatch[]>([]);
   const [loadingAllVenues, setLoadingAllVenues] = useState<boolean>(false);
+  const [workerComputeMs, setWorkerComputeMs] = useState<number | null>(null);
+  const [showApiProofModal, setShowApiProofModal] = useState<boolean>(false);
+  const [audit, setAudit] = useState<IntegrityAuditResult>(() =>
+    runManuscriptAudit(SAMPLE_MANUSCRIPTS[0].text, {
+      excludeQuotes: true,
+      excludeBibliography: true,
+      minWordMatch: 8,
+      minPercentMatch: 0,
+      denominatorMode: 'total',
+    })
+  );
+  const workerRef = useRef<Worker | null>(null);
+  const auditReqSeqRef = useRef<number>(1);
   const refSeqRef = useRef(1);
   const [extraFetchedSources, setExtraFetchedSources] = useState<CorpusSource[]>([]);
   const [liveStats, setLiveStats] = useState<LiveStats | null>(null);
@@ -225,77 +343,90 @@ export function FeedbackStudio() {
     } catch { }
   }, [allCalibrationSamples]);
 
-  // Hydrate all 12 gzipped GitHub cloud shards (30,000 refs) & World Journals Shard 1 (top 44.7K venues + 268.6K manifest) directly from GitHub Raw (0ms Vercel CPU)
+  // Dedicated Web Worker: hydrates 40,000 GitHub refs + 268,629 venues and computes all audits off main thread (0ms lag, 0ms Vercel CPU)
   useEffect(() => {
-    let active = true;
-    loadVerifiedWorldJournalsShards({ preferGitHubRaw: true, maxShards: 1 })
-      .then((res) => {
-        if (!active) return;
-        if (res.manifest) setWorldJournalsManifest(res.manifest);
-        if (res.venues.length > 0) setWorldVenues(res.venues);
-      })
-      .catch(() => { });
-    loadVerifiedShardedCloudCorpus({
-      preferGitHubRaw: true,
-      onShardLoaded: (partial) => {
-        if (!active) return;
+    if (typeof Worker === 'undefined') return;
+    const worker = new Worker(new URL('../workers/audit.worker.ts', import.meta.url));
+    workerRef.current = worker;
+
+    worker.onmessage = (ev: MessageEvent<WorkerOutMessage>) => {
+      const msg = ev.data;
+      if (!msg) return;
+      if (msg.type === 'CLOUD_STATUS') {
         setCloudMeta({
-          origin: partial.origin,
-          verified: partial.allSha256Verified,
-          shards: partial.verifications,
+          origin: msg.origin,
+          verified: msg.verified,
+          shards: msg.shards,
         });
-      },
-    })
-      .then((res) => {
-        if (!active || res.sources.length === 0) return;
-        setCloudMeta({
-          origin: res.origin,
-          verified: res.allSha256Verified,
-          shards: res.verifications,
-        });
-        let cursor = 0;
-        const pump = () => {
-          if (!active) return;
-          cursor = prewarmInvertedIndexChunk(res.sources, cursor, 300);
-          if (cursor < res.sources.length) {
-            setTimeout(pump, 16);
-          } else {
-            setCloudSources(res.sources);
-          }
-        };
-        pump();
-      })
-      .catch(() => { });
+        if (msg.indexedRefCount > 0) setIndexedRefCount(msg.indexedRefCount);
+        return;
+      }
+      if (msg.type === 'VENUES_UPDATED') {
+        if (msg.manifest) setWorldJournalsManifest(msg.manifest);
+        setLoadedVenueCount(msg.loadedVenueCount);
+        setVerifiedCitedVenues(msg.verifiedCitedVenues);
+        if (msg.loadingAllDone) setLoadingAllVenues(false);
+        return;
+      }
+      if (msg.type === 'AUDIT_RESULT') {
+        if (msg.requestId === auditReqSeqRef.current) {
+          setAudit(msg.audit);
+          setVerifiedCitedVenues(msg.verifiedCitedVenues);
+          setWorkerComputeMs(msg.computeMs);
+          if (msg.indexedRefCount > 0) setIndexedRefCount(msg.indexedRefCount);
+        }
+      }
+    };
+
+    const initMsg: WorkerInMessage = { type: 'INIT_CLOUD' };
+    worker.postMessage(initMsg);
+
     return () => {
-      active = false;
+      workerRef.current = null;
+      worker.terminate();
     };
   }, []);
 
-  const verifiedCitedVenues = useMemo(
-    () => crossVerifyDocumentVenues(text, worldVenues),
-    [text, worldVenues]
-  );
-
-  const handleLoadAllWorldVenues = async () => {
+  const handleLoadAllWorldVenues = () => {
+    if (!workerRef.current) return;
     setLoadingAllVenues(true);
-    try {
-      const full = await loadVerifiedWorldJournalsShards({ preferGitHubRaw: true });
-      if (full.manifest) setWorldJournalsManifest(full.manifest);
-      if (full.venues.length > 0) setWorldVenues(full.venues);
-    } finally {
-      setLoadingAllVenues(false);
-    }
+    workerRef.current.postMessage({ type: 'LOAD_ALL_VENUES' } satisfies WorkerInMessage);
   };
 
-  // Deterministic set-union Turnitin audit (runs 100% in browser via O(L_doc) Inverted Index)
-  const audit: IntegrityAuditResult = useMemo(() => {
-    return runManuscriptAudit(
-      text,
-      exclusions,
-      [...cloudSources, ...customSources, ...extraFetchedSources],
-      excludedSourceIds
-    );
-  }, [text, exclusions, cloudSources, customSources, extraFetchedSources, excludedSourceIds]);
+  // Dispatch deterministic audit to Web Worker (debounced 220ms only during live typing in Edit mode)
+  useEffect(() => {
+    const dispatch = () => {
+      const reqId = ++auditReqSeqRef.current;
+      if (workerRef.current) {
+        const msg: WorkerInMessage = {
+          type: 'RUN_AUDIT',
+          requestId: reqId,
+          text,
+          exclusions,
+          customSources,
+          extraFetchedSources,
+          excludedSourceIds,
+        };
+        workerRef.current.postMessage(msg);
+      } else {
+        const t0 = performance.now();
+        const nextAudit = runManuscriptAudit(
+          text,
+          exclusions,
+          [...customSources, ...extraFetchedSources],
+          excludedSourceIds
+        );
+        setAudit(nextAudit);
+        setWorkerComputeMs(Math.max(1, Math.round(performance.now() - t0)));
+      }
+    };
+
+    if (viewerLayer === 'edit') {
+      const timer = setTimeout(dispatch, 220);
+      return () => clearTimeout(timer);
+    }
+    dispatch();
+  }, [text, exclusions, customSources, extraFetchedSources, excludedSourceIds, viewerLayer]);
 
   // Sync uploaded Inbox row metrics cleanly with the memoized audit (zero duplicate synchronous passes)
   useEffect(() => {
@@ -339,8 +470,8 @@ export function FeedbackStudio() {
     };
   }, [audit.stylometry.sentences]);
 
-  const inboxRows = useMemo(() => {
-    const presets = SAMPLE_MANUSCRIPTS.map((s, idx) => {
+  const presetInboxRows = useMemo(() => {
+    return SAMPLE_MANUSCRIPTS.map((s, idx) => {
       const a = runManuscriptAudit(s.text, {
         excludeQuotes: true,
         excludeBibliography: true,
@@ -359,8 +490,12 @@ export function FeedbackStudio() {
         words: a.totalWords,
       };
     });
-    return [...uploadedInboxItems, ...presets];
-  }, [uploadedInboxItems]);
+  }, []);
+
+  const inboxRows = useMemo(
+    () => [...uploadedInboxItems, ...presetInboxRows],
+    [uploadedInboxItems, presetInboxRows]
+  );
 
   const currentSample = useMemo(
     () => allCalibrationSamples.find((s) => s.id === selectedSampleId) || null,
@@ -425,7 +560,7 @@ export function FeedbackStudio() {
           return;
         }
 
-        // Zero-Vercel-CPU fast path: query CORS-open global scholarly APIs directly from browser first (2-wave streaming)
+        // Zero-Vercel-CPU fast path: query 19 CORS-open global scholarly APIs directly from browser (2-wave streaming)
         const direct = await fetchLiveSourcesDirectlyFromBrowser(text, (partial) => {
           if (scanGenerationRef.current !== scanGen || partial.sources.length === 0) return;
           setExtraFetchedSources(partial.sources);
@@ -434,6 +569,9 @@ export function FeedbackStudio() {
             apisSucceeded: partial.apisSucceeded,
             doisResolved: partial.doisResolved,
             urlsResolved: 0,
+            apiProvenance: partial.apiProvenance,
+            uniqueVenuesCount: partial.uniqueVenuesCount,
+            uniqueVenuesSample: partial.uniqueVenuesSample,
           });
         });
         if (scanGenerationRef.current !== scanGen) return;
@@ -444,36 +582,11 @@ export function FeedbackStudio() {
             apisSucceeded: direct.apisSucceeded,
             doisResolved: direct.doisResolved,
             urlsResolved: 0,
+            apiProvenance: direct.apiProvenance,
+            uniqueVenuesCount: direct.uniqueVenuesCount,
+            uniqueVenuesSample: direct.uniqueVenuesSample,
           });
           return;
-        }
-
-        // Fallback to lightweight serverless endpoint (sourcesOnly skips server-side audit CPU)
-        const res = await fetch('/api/inspect', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text,
-            exclusions,
-            excludedSourceIds,
-            customSources,
-            includeLiveWeb: true,
-            runDeepVoiceAudit: withVoiceCritique,
-            sourcesOnly: !withVoiceCritique,
-          }),
-        });
-        const data = await res.json();
-        if (scanGenerationRef.current !== scanGen) return;
-        if (data?.ok) {
-          if (Array.isArray(data.liveSources)) {
-            setExtraFetchedSources(data.liveSources);
-          }
-          if (data.liveSourceStats) {
-            setLiveStats(data.liveSourceStats);
-          }
-          if (data.editorialCritique) {
-            setEditorialCritique(data.editorialCritique);
-          }
         }
       } catch {
         // Fallback preserves existing deterministic audit
@@ -485,7 +598,7 @@ export function FeedbackStudio() {
         }
       }
     },
-    [text, exclusions, excludedSourceIds, customSources, audit.stylometry]
+    [text, audit.stylometry]
   );
 
   const handleSelectSample = (sampleId: string) => {
@@ -510,46 +623,46 @@ export function FeedbackStudio() {
     setUploadingDoc(true);
     setUploadError(null);
     try {
-      // 1. Parse .PDF, .DOCX, .ODT, .RTF, .HTML, .TXT, .MD directly inside the browser (0.000 ms Vercel CPU!)
-      let parsed: {
-        fileName: string;
-        fileType: string;
-        byteSize: number;
-        extractedTitle: string;
-        text: string;
-        wordCount: number;
-        estimatedPages: number;
-        warnings?: string[];
-      } | null = null;
+      // 1. Parse .PDF, .DOCX, .ODT, .RTF, .HTML, .TXT, .MD 100% locally in browser (0.000 ms Vercel CPU!)
+      const localParsed = await parseDocumentInBrowser(file).catch(() => null);
+      let parsed = localParsed && localParsed.text.trim() ? localParsed : null;
 
-      try {
-        const localParsed = await parseDocumentInBrowser(file);
-        if (localParsed.text.trim()) {
-          parsed = localParsed;
+      if (!parsed) {
+        const lower = file.name.toLowerCase();
+        if (
+          lower.endsWith('.txt') ||
+          lower.endsWith('.md') ||
+          lower.endsWith('.tex') ||
+          lower.endsWith('.csv') ||
+          lower.endsWith('.html')
+        ) {
+          const rawText = await file.text();
+          if (rawText.trim()) {
+            const wc = (rawText.match(/[\p{L}\p{N}]+/gu) || []).length;
+            const fallbackType = lower.endsWith('.md')
+              ? 'md'
+              : lower.endsWith('.tex')
+                ? 'tex'
+                : lower.endsWith('.html')
+                  ? 'html'
+                  : 'txt';
+            parsed = {
+              fileName: file.name,
+              fileType: fallbackType,
+              byteSize: file.size,
+              extractedTitle: file.name.replace(/\.[^.]+$/, ''),
+              text: rawText.slice(0, 200000),
+              wordCount: wc,
+              estimatedPages: Math.max(1, Math.ceil(wc / 320)),
+              warnings: [],
+              parsedLocally: true,
+            };
+          }
         }
-      } catch {
-        // Fall through to lightweight server parser fallback
       }
 
-      // 2. Fallback to lightweight serverless parser ONLY if browser extraction yielded empty text
       if (!parsed || !parsed.text.trim()) {
-        const formData = new FormData();
-        formData.append('file', file);
-        const res = await fetch('/api/parse-document?mode=reference', {
-          method: 'POST',
-          body: formData,
-        });
-        const data = await res.json();
-        if (!res.ok || !data?.ok || !data?.parsed?.text) {
-          throw new Error(
-            data?.error || 'Could not extract readable text from the uploaded file.'
-          );
-        }
-        parsed = data.parsed;
-      }
-
-      if (!parsed || !parsed.text.trim()) {
-        throw new Error('Could not extract readable text from the uploaded file.');
+        throw new Error('Could not extract readable text from the uploaded file. Ensure PDF contains a selectable text layer.');
       }
 
       const seq = refSeqRef.current++;
@@ -590,7 +703,7 @@ export function FeedbackStudio() {
       });
       setViewerLayer('similarity');
 
-      // Automatically trigger zero-CPU browser-direct 13-API multi-chapter + Daftar Pustaka live scan in 2 progressive waves
+      // Automatically trigger zero-CPU browser-direct 19-API multi-chapter + Daftar Pustaka live scan in 2 progressive waves
       const scanGen = ++scanGenerationRef.current;
       setScanningWeb(true);
       fetchLiveSourcesDirectlyFromBrowser(parsed.text, (partial) => {
@@ -601,6 +714,9 @@ export function FeedbackStudio() {
           apisSucceeded: partial.apisSucceeded,
           doisResolved: partial.doisResolved,
           urlsResolved: 0,
+          apiProvenance: partial.apiProvenance,
+          uniqueVenuesCount: partial.uniqueVenuesCount,
+          uniqueVenuesSample: partial.uniqueVenuesSample,
         });
       })
         .then((direct) => {
@@ -611,6 +727,9 @@ export function FeedbackStudio() {
             apisSucceeded: direct.apisSucceeded,
             doisResolved: direct.doisResolved,
             urlsResolved: 0,
+            apiProvenance: direct.apiProvenance,
+            uniqueVenuesCount: direct.uniqueVenuesCount,
+            uniqueVenuesSample: direct.uniqueVenuesSample,
           });
         })
         .catch(() => {})
@@ -683,7 +802,7 @@ export function FeedbackStudio() {
     setUploadError(null);
     const seq = refSeqRef.current++;
     try {
-      // Zero-Vercel-CPU local extraction first
+      // Zero-Vercel-CPU local extraction only (0ms server CPU)
       const localParsed = await parseDocumentInBrowser(file).catch(() => null);
       if (localParsed && localParsed.text.trim()) {
         const refSource: CorpusSource = {
@@ -704,32 +823,6 @@ export function FeedbackStudio() {
         return;
       }
 
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/parse-document?mode=reference', {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.ok || !data?.parsed?.text) {
-        throw new Error(data?.error || 'Could not extract readable text from reference file.');
-      }
-      const refSource: CorpusSource = {
-        id: `custom-file-${seq}`,
-        title: customTitle.trim() || data.parsed.extractedTitle || file.name,
-        authors: 'Uploaded Reference File',
-        publication: `${String(data.parsed.fileType || 'DOC').toUpperCase()} Reference`,
-        year: 2026,
-        url: 'https://citeward.vercel.app/studio',
-        category: 'publications',
-        repository: 'User Reference File',
-        text: data.parsed.text,
-      };
-      setCustomSources((prev) => [...prev, refSource]);
-      setCustomTitle('');
-      setCustomText('');
-      setShowCustomForm(false);
-    } catch (err) {
       const lower = file.name.toLowerCase();
       if (lower.endsWith('.txt') || lower.endsWith('.md') || lower.endsWith('.tex')) {
         const rawText = await file.text();
@@ -749,12 +842,14 @@ export function FeedbackStudio() {
             },
           ]);
           setShowCustomForm(false);
+          return;
         }
-      } else {
-        setUploadError(
-          err instanceof Error ? err.message : 'Failed to parse reference file.'
-        );
       }
+      throw new Error('Could not extract readable text from reference file in browser.');
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Failed to parse reference file.'
+      );
     } finally {
       setUploadingRefDoc(false);
       e.target.value = '';
@@ -775,35 +870,28 @@ export function FeedbackStudio() {
     URL.revokeObjectURL(url);
   };
 
-  // Build non-overlapping segments for document reader
+  // Build non-overlapping segments for document reader using exact raw-text alignment
   const documentSegments = useMemo(() => {
     if (!text) return [];
     if (viewerLayer === 'ai') {
-      const showAi =
-        revealSub20Ai ||
-        (audit.stylometry.qualifyingAiWords >= 300 &&
-          audit.stylometry.overallAiPercent >= 20);
-      if (!showAi) {
-        return [{ text, type: 'plain' as const }];
-      }
-      const sents = audit.stylometry.sentences;
+      const aligned = alignSentencesToRawText(text, audit.stylometry.sentences);
       const out: Array<{
         text: string;
         type: 'plain' | 'ai';
-        sentence?: (typeof sents)[number];
+        sentence?: SentenceStylometry;
       }> = [];
       let cursor = 0;
-      for (const s of sents) {
-        if (s.startChar > cursor) {
-          out.push({ text: text.slice(cursor, s.startChar), type: 'plain' });
+      for (const item of aligned) {
+        if (item.start > cursor) {
+          out.push({ text: text.slice(cursor, item.start), type: 'plain' });
         }
-        if (s.startChar >= cursor && s.endChar <= text.length) {
+        if (item.start >= cursor && item.end <= text.length && item.end > item.start) {
           out.push({
-            text: text.slice(s.startChar, s.endChar),
+            text: text.slice(item.start, item.end),
             type: 'ai',
-            sentence: s,
+            sentence: item.sentence,
           });
-          cursor = s.endChar;
+          cursor = item.end;
         }
       }
       if (cursor < text.length) {
@@ -827,7 +915,8 @@ export function FeedbackStudio() {
 
     const out: Array<{
       text: string;
-      type: 'plain' | 'match';
+      type: 'plain' | 'ai' | 'match';
+      sentence?: SentenceStylometry;
       span?: MatchSpan;
     }> = [];
     let cursor = 0;
@@ -846,7 +935,39 @@ export function FeedbackStudio() {
       out.push({ text: text.slice(cursor), type: 'plain' });
     }
     return out;
-  }, [text, audit.activeSpans, audit.stylometry, viewerLayer, revealSub20Ai]);
+  }, [text, audit.activeSpans, audit.stylometry.sentences, viewerLayer]);
+
+  const useVirtualizedBlocks = text.length > 10000;
+  const documentBlocks = useMemo(() => {
+    type DocSeg = {
+      text: string;
+      type: 'plain' | 'ai' | 'match';
+      sentence?: SentenceStylometry;
+      span?: MatchSpan;
+    };
+    const typedSegments: DocSeg[] = documentSegments;
+    if (!useVirtualizedBlocks) return [typedSegments];
+    const blocks: DocSeg[][] = [];
+    let current: DocSeg[] = [];
+    for (const seg of typedSegments) {
+      if (seg.type === 'plain' && seg.text.includes('\n\n')) {
+        const parts = seg.text.split(/\n{2,}/);
+        for (let idx = 0; idx < parts.length; idx++) {
+          if (parts[idx]) {
+            current.push({ type: 'plain', text: parts[idx] });
+          }
+          if (idx < parts.length - 1) {
+            if (current.length > 0) blocks.push(current);
+            current = [];
+          }
+        }
+      } else {
+        current.push(seg);
+      }
+    }
+    if (current.length > 0) blocks.push(current);
+    return blocks;
+  }, [documentSegments, useVirtualizedBlocks]);
 
   return (
     <section
@@ -936,23 +1057,27 @@ export function FeedbackStudio() {
                 {verifiedCitedVenues.length} {t.studio.citedVenuesSuffix}
               </button>
             )}
-            {cloudSources.length > 0 && (
+            {indexedRefCount > 0 && (
               <span
                 title={
                   cloudMeta?.shards?.length
                     ? `${cloudMeta.shards.length} SHA-256 verified gzip shards (${cloudMeta.origin})`
-                    : 'GitHub cloud corpus hydrated locally'
+                    : 'GitHub cloud corpus hydrated in Web Worker'
                 }
                 className="cw-mono text-[11px] px-2.5 py-1 rounded-[4px] bg-[var(--cw-corpus-wash)] text-[var(--cw-corpus-ink)] font-semibold"
               >
-                {cloudSources.length.toLocaleString()} {t.studio.githubRefsLabel} ({cloudMeta?.origin || 'github-raw'}) · {cloudMeta?.verified ? 'SHA-256 OK' : 'Cloud'} · 0ms CPU
+                {indexedRefCount.toLocaleString()} {t.studio.githubRefsLabel} ({cloudMeta?.origin || 'github-raw'}) · {cloudMeta?.verified ? 'SHA-256 OK' : 'Cloud'} · 0ms CPU
               </span>
             )}
-            {liveStats && liveStats.totalFetched > 0 && (
-              <span className="cw-mono text-[11px] px-2.5 py-1 rounded-[4px] bg-[var(--cw-good-wash)] text-[var(--cw-good)] font-semibold">
-                {liveStats.totalFetched} {t.studio.liveSourcesLabel} ({liveStats.apisSucceeded.length} {t.studio.apisLabel})
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={() => setShowApiProofModal((prev) => !prev)}
+              className="cw-mono text-[11px] px-2.5 py-1 rounded-[4px] bg-[var(--cw-good-wash)] text-[var(--cw-good)] border border-[var(--cw-good)]/30 font-semibold cursor-pointer hover:underline"
+            >
+              {liveStats && liveStats.totalFetched > 0
+                ? `${liveStats.totalFetched} ${t.studio.liveSourcesLabel} (${liveStats.apisSucceeded.length}/19 ${t.studio.apisLabel})`
+                : `19 ${t.studio.apisLabel} · 268K+ Open Venues`}
+            </button>
 
             <button
               type="button"
@@ -974,6 +1099,68 @@ export function FeedbackStudio() {
             </button>
           </div>
         </div>
+
+        {/* Live 19-API & Federated Journal Proof Panel */}
+        {showApiProofModal && (
+          <div className="rounded-[10px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] p-4 shadow-[var(--cw-e2)] space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cw-rule)] pb-2.5">
+              <div>
+                <div className="cw-mono font-bold uppercase text-[var(--cw-ink)]">
+                  Federated Open-API Journal Proof ({liveStats?.apisSucceeded.length ?? 0}/19 Responding Live · {liveStats?.uniqueVenuesCount ?? 0} Distinct Journals Returned)
+                </div>
+                <div className="text-[11px] text-[var(--cw-ink-3)] mt-0.5">
+                  Executed directly from browser CORS connections into global &amp; Indonesian aggregators · 0.000 ms Vercel Active CPU
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowApiProofModal(false)}
+                className="cw-mono text-[11px] px-2.5 py-1 rounded border border-[var(--cw-rule-2)] text-[var(--cw-ink-2)] hover:text-[var(--cw-ink)] cursor-pointer"
+              >
+                {t.studio.closeBtn}
+              </button>
+            </div>
+
+            {liveStats?.apiProvenance && liveStats.apiProvenance.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {liveStats.apiProvenance.map((entry) => (
+                  <div
+                    key={entry.apiName}
+                    className="p-2.5 rounded-[6px] border border-[var(--cw-rule)] bg-[var(--cw-paper)] space-y-0.5"
+                  >
+                    <div className="flex items-center justify-between cw-mono text-[11px]">
+                      <span className="font-bold text-[var(--cw-ink)]">{entry.apiName}</span>
+                      <span className="text-[var(--cw-good)] font-semibold">
+                        {entry.recordsFetched} docs · {entry.elapsedMs}ms
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-[var(--cw-ink-3)] truncate">
+                      {entry.uniqueVenues} journals · {entry.federatedUniverse}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {FEDERATED_API_DIRECTORY.map((ep) => (
+                  <div
+                    key={ep.apiName}
+                    className="p-2 rounded-[6px] border border-[var(--cw-rule)] bg-[var(--cw-paper)] cw-mono text-[10px]"
+                  >
+                    <div className="font-bold text-[var(--cw-ink)]">{ep.apiName}</div>
+                    <div className="text-[var(--cw-ink-3)] truncate">{ep.federatedUniverse}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {liveStats?.uniqueVenuesSample && liveStats.uniqueVenuesSample.length > 0 && (
+              <div className="pt-2 border-t border-[var(--cw-rule)] cw-mono text-[10px] text-[var(--cw-ink-2)] leading-relaxed">
+                Sample live matched journals/venues: {liveStats.uniqueVenuesSample.slice(0, 10).join(' · ')}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Upload / Error Notices */}
         {uploadError && (
@@ -1001,7 +1188,7 @@ export function FeedbackStudio() {
               </span>
             </div>
             <span className="cw-mono font-semibold text-[var(--cw-ink)]">
-              {t.studio.turnitinScoreLabel}: {audit.roundedSimilarityPercent}% ({audit.overallSimilarityPercent.toFixed(1)}% {t.studio.exactWord})
+              {stripColon(t.studio.turnitinScoreLabel)}: {audit.roundedSimilarityPercent}% ({audit.overallSimilarityPercent.toFixed(1)}% {t.studio.exactWord})
             </span>
           </div>
         )}
@@ -1278,84 +1465,75 @@ export function FeedbackStudio() {
                     );
                   })()}
 
-                {viewerLayer === 'ai' &&
-                  (audit.stylometry.qualifyingAiWords < 300 ||
-                    audit.stylometry.overallAiPercent < 20) &&
-                  !revealSub20Ai && (
-                    <div className="mb-6 p-4 rounded-[8px] border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] text-xs text-[var(--cw-ink-2)] flex flex-wrap items-center justify-between gap-3 whitespace-normal">
-                      <span>
-                        {t.studio.aiRulePrefix}{' '}
-                        {audit.stylometry.qualifyingAiWords < 300
-                          ? `${audit.stylometry.qualifyingAiWords} ${t.studio.wordsUnit} (<300).`
-                          : `${audit.stylometry.overallAiPercent}% (<20%, *%).`}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setRevealSub20Ai(true)}
-                        className="cw-mono font-semibold text-[var(--cw-signal-ink)] hover:underline cursor-pointer"
-                      >
-                        {t.studio.revealAiHighlights}
-                      </button>
-                    </div>
-                  )}
-
-                {documentSegments.map((seg, i) => {
-                  if (seg.type === 'ai' && seg.sentence) {
-                    const s = seg.sentence;
-                    const styleCls =
-                      s.classification === 'synthetic'
-                        ? 'bg-[#E5F4F8] text-[#045B70] rounded-[3px] px-0.5'
-                        : s.classification === 'mixed'
-                          ? 'bg-[#F3EBFA] text-[#5A238C] rounded-[3px] px-0.5'
-                          : '';
-                    return (
-                      <span
-                        key={i}
-                        title={`Sentence #${s.index} · ${s.wordCount} words · Synthetic: ${s.aiProbability}%`}
-                        className={styleCls}
-                      >
-                        {seg.text}
-                      </span>
-                    );
-                  }
-
-                  if (seg.type === 'match' && seg.span) {
-                    const sp = seg.span;
-                    const st = SERIES_STYLES[sp.colorIndex] || SERIES_STYLES[1];
-                    const isSelected = selectedSourceRank === sp.sourceRank;
-                    const firstSpace = seg.text.search(/\s/);
-                    const firstWord =
-                      firstSpace === -1 ? seg.text : seg.text.slice(0, firstSpace);
-                    const restText = firstSpace === -1 ? '' : seg.text.slice(firstSpace);
-                    return (
-                      <mark
-                        key={i}
-                        data-cw-rank={sp.sourceRank}
-                        onClick={() => {
-                          setActiveTab('sources');
-                          setSelectedSourceRank(
-                            selectedSourceRank === sp.sourceRank ? null : sp.sourceRank
-                          );
-                        }}
-                        className={`cursor-pointer rounded-[3px] px-0.5 transition-colors ${st.wash
-                          } ${st.text} ${isSelected ? 'ring-2 ring-[var(--cw-signal)]' : ''
-                          }`}
-                      >
-                        <span className="whitespace-nowrap">
-                          <sup
-                            className={`cw-mono inline-flex items-center justify-center rounded-full text-[9px] font-bold px-1 min-w-[15px] h-[15px] mr-1 align-super leading-none select-none ${st.badge}`}
+                {documentBlocks.map((block, bIdx) => (
+                  <div
+                    key={bIdx}
+                    className={useVirtualizedBlocks ? 'mb-4' : undefined}
+                    style={
+                      useVirtualizedBlocks
+                        ? { contentVisibility: 'auto', containIntrinsicSize: '0 96px' }
+                        : undefined
+                    }
+                  >
+                    {block.map((seg, i) => {
+                      if (seg.type === 'ai' && seg.sentence) {
+                        const s = seg.sentence;
+                        const styleCls =
+                          s.classification === 'synthetic'
+                            ? 'bg-[var(--cw-corpus-wash)] text-[var(--cw-corpus-ink)] rounded-[3px] px-0.5'
+                            : s.classification === 'mixed'
+                              ? 'bg-[var(--cw-stylo-wash)] text-[var(--cw-stylo-ink)] rounded-[3px] px-0.5'
+                              : '';
+                        return (
+                          <span
+                            key={i}
+                            title={`Sentence #${s.index} · ${s.wordCount} words · AI Probability: ${s.aiProbability}%`}
+                            className={styleCls}
                           >
-                            {sp.sourceRank}
-                          </sup>
-                          {firstWord}
-                        </span>
-                        {restText}
-                      </mark>
-                    );
-                  }
+                            {seg.text}
+                          </span>
+                        );
+                      }
 
-                  return <React.Fragment key={i}>{seg.text}</React.Fragment>;
-                })}
+                      if (seg.type === 'match' && seg.span) {
+                        const sp = seg.span;
+                        const st = SERIES_STYLES[sp.colorIndex] || SERIES_STYLES[1];
+                        const isSelected = selectedSourceRank === sp.sourceRank;
+                        const firstSpace = seg.text.search(/\s/);
+                        const firstWord =
+                          firstSpace === -1 ? seg.text : seg.text.slice(0, firstSpace);
+                        const restText = firstSpace === -1 ? '' : seg.text.slice(firstSpace);
+                        return (
+                          <mark
+                            key={i}
+                            data-cw-rank={sp.sourceRank}
+                            onClick={() => {
+                              setActiveTab('sources');
+                              setSelectedSourceRank(
+                                selectedSourceRank === sp.sourceRank ? null : sp.sourceRank
+                              );
+                            }}
+                            className={`cursor-pointer rounded-[3px] px-0.5 transition-colors ${st.wash
+                              } ${st.text} ${isSelected ? 'ring-2 ring-[var(--cw-signal)]' : ''
+                              }`}
+                          >
+                            <span className="whitespace-nowrap">
+                              <sup
+                                className={`cw-mono inline-flex items-center justify-center rounded-full text-[9px] font-bold px-1 min-w-[15px] h-[15px] mr-1 align-super leading-none select-none ${st.badge}`}
+                              >
+                                {sp.sourceRank}
+                              </sup>
+                              {firstWord}
+                            </span>
+                            {restText}
+                          </mark>
+                        );
+                      }
+
+                      return <React.Fragment key={i}>{seg.text}</React.Fragment>;
+                    })}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -1432,7 +1610,7 @@ export function FeedbackStudio() {
                       {t.studio.aiWritingIndicator}
                     </div>
                     <div className="cw-mono text-3xl font-bold mt-0.5 text-[var(--cw-corpus-ink)]">
-                      {audit.stylometry.turnitinAiIndicator}
+                      {Math.round(audit.stylometry.overallAiPercent)}%
                     </div>
                   </div>
                   <svg width="44" height="44" viewBox="0 0 44 44" className="-rotate-90 shrink-0" aria-hidden="true">
@@ -1941,40 +2119,56 @@ export function FeedbackStudio() {
                     {t.studio.proofLedgerTitle}
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
-                    <span>{t.studio.submissionIdLabel}:</span>
+                    <span>{stripColon(t.studio.submissionIdLabel)}:</span>
                     <span className="font-semibold text-[var(--cw-ink)]">
                       trn:oid:::citeward:{audit.documentHashSha256.slice(0, 10)}
                     </span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
-                    <span>{t.studio.matchedWordsLabel}:</span>
+                    <span>{stripColon(t.studio.matchedWordsLabel)}:</span>
                     <span className="font-bold text-[var(--cw-ink)]">{audit.matchedWords}</span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
-                    <span>{t.studio.denomWordsLabel}:</span>
+                    <span>{stripColon(t.studio.denomWordsLabel)}:</span>
                     <span className="font-bold text-[var(--cw-ink)]">{audit.evaluableWords}</span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
-                    <span>{t.studio.ratioLabel}:</span>
+                    <span>{stripColon(t.studio.ratioLabel)}:</span>
                     <span className="font-bold text-[var(--cw-corpus-ink)]">
                       {audit.overallSimilarityPercent.toFixed(1)}%
                     </span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)]">
-                    <span>{t.studio.rawUnfilteredLabel}:</span>
+                    <span>{stripColon(t.studio.rawUnfilteredLabel)}:</span>
                     <span className="font-semibold text-[var(--cw-ink)]">
                       {audit.rawSimilarityPercent.toFixed(1)}%
                     </span>
                   </div>
                   <div className="flex justify-between text-[var(--cw-ink-2)] border-t border-[var(--cw-rule)] pt-1.5">
-                    <span>{t.studio.integerRoundingLabel}:</span>
+                    <span>{stripColon(t.studio.integerRoundingLabel)}:</span>
                     <span className="font-bold text-[var(--cw-ink)]">
                       {audit.roundedSimilarityPercent}%
                     </span>
                   </div>
+                  <div className="flex justify-between text-[var(--cw-ink-2)]">
+                    <span>Winnowing (k=15, w=10):</span>
+                    <span className="font-semibold text-[var(--cw-ink)]">
+                      {audit.fingerprintCount.toLocaleString()} hashes
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[var(--cw-ink-2)]">
+                    <span>Web Worker Compute:</span>
+                    <span className="font-semibold text-[var(--cw-good)]">
+                      {workerComputeMs !== null ? `${workerComputeMs}ms` : '<5ms'} · {indexedRefCount.toLocaleString()} refs
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[var(--cw-good)] font-semibold">
+                    <span>Vercel Server CPU:</span>
+                    <span>0.000 ms (Static CDN)</span>
+                  </div>
                   {benchmarkCalibration && (
                     <div className="flex justify-between text-[var(--cw-good)] font-bold pt-1">
-                      <span>{t.studio.deltaLabel}:</span>
+                      <span>{stripColon(t.studio.deltaLabel)}:</span>
                       <span>{benchmarkCalibration.delta}%</span>
                     </div>
                   )}
@@ -1987,7 +2181,7 @@ export function FeedbackStudio() {
                     : 'border-[var(--cw-rule)] bg-[var(--cw-paper)] text-[var(--cw-ink-2)]'
                     }`}
                 >
-                  <span>{t.studio.charFlagsLabel}:</span>
+                  <span>{stripColon(t.studio.charFlagsLabel)}:</span>
                   <span>
                     {manipFlags.homoglyphCount + manipFlags.zeroWidthCount === 0
                       ? t.studio.charFlagsClean
@@ -2001,7 +2195,7 @@ export function FeedbackStudio() {
                     <span className="cw-mono text-[11px] font-bold uppercase text-[var(--cw-ink-2)]">
                       {t.studio.layer1VenuesTitle} ({verifiedCitedVenues.length})
                     </span>
-                    {worldJournalsManifest && worldVenues.length < worldJournalsManifest.totalVenues && (
+                    {worldJournalsManifest && loadedVenueCount < worldJournalsManifest.totalVenues && (
                       <button
                         type="button"
                         disabled={loadingAllVenues}
@@ -2016,7 +2210,7 @@ export function FeedbackStudio() {
                   </div>
                   {verifiedCitedVenues.length === 0 ? (
                     <div className="text-[11px] text-[var(--cw-ink-3)]">
-                      {worldVenues.length.toLocaleString()} {t.studio.worldJournalsSuffix}
+                      {loadedVenueCount.toLocaleString()} {t.studio.worldJournalsSuffix}
                     </div>
                   ) : (
                     <div className="space-y-1.5 max-h-[160px] overflow-y-auto">
@@ -2065,24 +2259,54 @@ export function FeedbackStudio() {
                       {t.studio.aiChannelsTitle}
                     </span>
                     <span className="cw-mono font-bold text-[var(--cw-corpus-ink)]">
-                      {t.studio.indicatorLabel}: {audit.stylometry.turnitinAiIndicator}
+                      {stripColon(t.studio.indicatorLabel)}: {Math.round(audit.stylometry.overallAiPercent)}%
                     </span>
                   </div>
 
+                  {/* 1-Click Live AI Detection Calibration Tests */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['idAi', 'Test AI Indonesia (~98%)'],
+                        ['enAi', 'Test AI English (~98%)'],
+                        ['humanEmpirical', 'Test Human (~2%)'],
+                      ] as const
+                    ).map(([presetKey, label]) => (
+                      <button
+                        key={presetKey}
+                        type="button"
+                        onClick={() => {
+                          const p = AI_PROOF_PRESETS[presetKey];
+                          scanGenerationRef.current++;
+                          setScanningWeb(false);
+                          setSelectedSampleId(p.id);
+                          setTitle(p.title);
+                          setAuthor(p.author);
+                          setText(p.text);
+                          setViewerLayer('ai');
+                          setActiveTab('ai');
+                        }}
+                        className="cw-mono text-[10px] px-2 py-1 rounded border border-[var(--cw-rule-2)] bg-[var(--cw-raised)] text-[var(--cw-ink-2)] hover:border-[var(--cw-signal)] hover:text-[var(--cw-signal-ink)] cursor-pointer"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="p-2.5 rounded bg-[var(--cw-raised)] border-l-4 border-[#027A94] border border-[var(--cw-rule)]">
+                    <div className="p-2.5 rounded bg-[var(--cw-raised)] border-l-4 border-[var(--cw-corpus)] border border-[var(--cw-rule)]">
                       <div className="text-[11px] text-[var(--cw-ink-3)]">
                         {t.studio.aiGenOnly}
                       </div>
-                      <div className="cw-mono text-base font-bold text-[#045B70] mt-0.5">
+                      <div className="cw-mono text-base font-bold text-[var(--cw-corpus-ink)] mt-0.5">
                         {aiBreakdown.aiGeneratedOnlyPct}%
                       </div>
                     </div>
-                    <div className="p-2.5 rounded bg-[var(--cw-raised)] border-l-4 border-[#5A238C] border border-[var(--cw-rule)]">
+                    <div className="p-2.5 rounded bg-[var(--cw-raised)] border-l-4 border-[var(--cw-stylo)] border border-[var(--cw-rule)]">
                       <div className="text-[11px] text-[var(--cw-ink-3)]">
                         {t.studio.aiParaphrased}
                       </div>
-                      <div className="cw-mono text-base font-bold text-[#5A238C] mt-0.5">
+                      <div className="cw-mono text-base font-bold text-[var(--cw-stylo-ink)] mt-0.5">
                         {aiBreakdown.aiParaphrasedPct}%
                       </div>
                     </div>
@@ -2091,7 +2315,7 @@ export function FeedbackStudio() {
                   {audit.stylometry.forensicSignals && (
                     <div className="pt-2 border-t border-[var(--cw-rule)] space-y-1.5 cw-mono text-[11px]">
                       <div className="flex justify-between text-[var(--cw-ink-2)]">
-                        <span>{t.studio.detectedProfileLabel}:</span>
+                        <span>{stripColon(t.studio.detectedProfileLabel)}:</span>
                         <span className="font-bold text-[var(--cw-stylo-ink)]">
                           {audit.stylometry.forensicSignals.detectedProfile.replace(/_/g, ' ')}
                         </span>

@@ -80,21 +80,15 @@ export default function MatrixPage() {
         return;
       }
 
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/parse-document?mode=reference', {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await res.json();
-      if (res.ok && data?.ok && data?.parsed?.text) {
+      const rawFallback = await file.text();
+      if (rawFallback.trim()) {
         setDocs((prev) => [
           ...prev,
           {
             id: nextDocId(),
-            title: data.parsed.extractedTitle || file.name,
-            student: `Uploaded ${String(data.parsed.fileType).toUpperCase()}`,
-            text: data.parsed.text.slice(0, 60000),
+            title: file.name,
+            student: 'Uploaded File',
+            text: rawFallback.slice(0, 60000),
           },
         ]);
       }

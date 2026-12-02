@@ -709,6 +709,44 @@ export async function parseDocumentInBrowser(file: File): Promise<BrowserParsedD
   };
 }
 
+export interface ApiProvenanceEntry {
+  apiName: string;
+  recordsFetched: number;
+  uniqueVenues: number;
+  federatedUniverse: string;
+  elapsedMs: number;
+}
+
+export const FEDERATED_API_DIRECTORY: Array<{
+  apiName: string;
+  federatedUniverse: string;
+  endpointHost: string;
+}> = [
+  { apiName: 'OpenAlex', federatedUniverse: '268,629 Journals & Venues (260M+ Works)', endpointHost: 'api.openalex.org' },
+  { apiName: 'Crossref', federatedUniverse: '21,000+ Publishers & DOIs (165M+ Works)', endpointHost: 'api.crossref.org' },
+  { apiName: 'DOAJ', federatedUniverse: '20,000+ Peer-Reviewed Open Access Journals', endpointHost: 'doaj.org' },
+  { apiName: 'OpenAIRE Graph', federatedUniverse: '13,000+ Institutional Repositories & Portals', endpointHost: 'api.openaire.eu' },
+  { apiName: 'DataCite', federatedUniverse: '3,000+ Research & Thesis Repositories', endpointHost: 'api.datacite.org' },
+  { apiName: 'PubMed', federatedUniverse: '5,200+ Indexed Biomedical Journals', endpointHost: 'eutils.ncbi.nlm.nih.gov' },
+  { apiName: 'Europe PMC', federatedUniverse: '4,000+ Life-Science Journals (43M+ Works)', endpointHost: 'www.ebi.ac.uk' },
+  { apiName: 'PubMed Central', federatedUniverse: '3,000+ Full-Text OA Journals (10M+ Articles)', endpointHost: 'eutils.ncbi.nlm.nih.gov' },
+  { apiName: 'ERIC', federatedUniverse: '1,200+ Education Journals & Dissertations', endpointHost: 'api.ies.ed.gov' },
+  { apiName: 'HAL Archive', federatedUniverse: '140+ Academic Repositories & Portals', endpointHost: 'api.archives-ouvertes.fr' },
+  { apiName: 'PLOS', federatedUniverse: 'Open-Access Peer-Reviewed Corpus', endpointHost: 'api.plos.org' },
+  { apiName: 'Internet Archive', federatedUniverse: '40M+ Digitized Books, Theses & Monographs', endpointHost: 'archive.org' },
+  { apiName: 'Wikipedia EN', federatedUniverse: 'English Encyclopedic Reference Corpus', endpointHost: 'en.wikipedia.org' },
+  { apiName: 'Wikipedia ID', federatedUniverse: 'Indonesian Encyclopedic Reference Corpus', endpointHost: 'id.wikipedia.org' },
+  { apiName: 'Wikibooks EN', federatedUniverse: 'English Open Academic Textbooks', endpointHost: 'en.wikibooks.org' },
+  { apiName: 'Wikibooks ID', federatedUniverse: 'Indonesian Open Academic Textbooks', endpointHost: 'id.wikibooks.org' },
+  { apiName: 'Wikisource EN', federatedUniverse: 'English Primary Sources & Public Documents', endpointHost: 'en.wikisource.org' },
+  { apiName: 'Wikisource ID', federatedUniverse: 'Indonesian Primary Sources & Statutes', endpointHost: 'id.wikisource.org' },
+  { apiName: 'Wikiversity EN', federatedUniverse: 'Open Research & Learning Materials', endpointHost: 'en.wikiversity.org' },
+];
+
+const UNIVERSE_BY_API = new Map(
+  FEDERATED_API_DIRECTORY.map((entry) => [entry.apiName, entry.federatedUniverse])
+);
+
 function cleanSnippet(raw: string): string {
   return String(raw || '')
     .replace(/<[^>]+>/g, ' ')
@@ -719,7 +757,7 @@ function cleanSnippet(raw: string): string {
 
 async function runWithConcurrency(
   taskFns: Array<() => Promise<void>>,
-  concurrency = 16,
+  concurrency = 20,
   deadline?: number
 ): Promise<void> {
   let cursor = 0;
@@ -733,24 +771,26 @@ async function runWithConcurrency(
   await Promise.all(workers);
 }
 
+export interface BrowserLiveScanResult {
+  sources: CorpusSource[];
+  apisSucceeded: string[];
+  doisResolved: number;
+  apiProvenance: ApiProvenanceEntry[];
+  uniqueVenuesCount: number;
+  uniqueVenuesSample: string[];
+}
+
 /**
- * Queries 13 CORS-enabled global & Indonesian scholarly APIs directly from the user's browser
+ * Queries 19 CORS-enabled global & Indonesian scholarly APIs directly from the user's browser
  * in two progressive waves (<9s total cap): Wave 1 streams high-signal results in ~2.5s via
  * onPartial while Wave 2 completes deep multi-regional retrieval (0.000 ms Vercel Active CPU).
  */
 export async function fetchLiveSourcesDirectlyFromBrowser(
   text: string,
-  onPartial?: (partial: {
-    sources: CorpusSource[];
-    apisSucceeded: string[];
-    doisResolved: number;
-  }) => void
-): Promise<{
-  sources: CorpusSource[];
-  apisSucceeded: string[];
-  doisResolved: number;
-}> {
-  const deadline = performance.now() + 9000;
+  onPartial?: (partial: BrowserLiveScanResult) => void
+): Promise<BrowserLiveScanResult> {
+  const startTime = performance.now();
+  const deadline = startTime + 9000;
   const remainingTimeout = (capMs: number) =>
     Math.max(900, Math.min(capMs, Math.floor(deadline - performance.now())));
 
@@ -774,11 +814,52 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
   const bodyOrInterleaved = bodyQueries.length > 0 ? bodyQueries : interleavedQueries;
 
   const sourceMap = new Map<string, CorpusSource>();
-  const pushSource = (src: CorpusSource) => {
-    if (!sourceMap.has(src.id)) sourceMap.set(src.id, src);
-  };
+  const provenanceCounters = new Map<
+    string,
+    { recordsFetched: number; venues: Set<string>; elapsedMs: number }
+  >();
+  const allVenues = new Set<string>();
   const apisSucceeded = new Set<string>();
   let doisResolved = 0;
+
+  const recordHit = (apiName: string, src: CorpusSource) => {
+    const isNew = !sourceMap.has(src.id);
+    if (isNew) {
+      sourceMap.set(src.id, src);
+    }
+    apisSucceeded.add(apiName);
+    const pub = (src.publication || '').trim();
+    if (pub) allVenues.add(pub);
+    let entry = provenanceCounters.get(apiName);
+    if (!entry) {
+      entry = { recordsFetched: 0, venues: new Set<string>(), elapsedMs: 0 };
+      provenanceCounters.set(apiName, entry);
+    }
+    if (isNew) entry.recordsFetched++;
+    if (pub) entry.venues.add(pub);
+    entry.elapsedMs = Math.max(entry.elapsedMs, Math.round(performance.now() - startTime));
+  };
+
+  const buildResult = (): BrowserLiveScanResult => {
+    const apiProvenance: ApiProvenanceEntry[] = Array.from(provenanceCounters.entries())
+      .map(([apiName, st]) => ({
+        apiName,
+        recordsFetched: st.recordsFetched,
+        uniqueVenues: st.venues.size,
+        federatedUniverse: UNIVERSE_BY_API.get(apiName) || 'Open Scholarly Repository',
+        elapsedMs: st.elapsedMs,
+      }))
+      .sort((a, b) => b.recordsFetched - a.recordsFetched);
+
+    return {
+      sources: Array.from(sourceMap.values()),
+      apisSucceeded: Array.from(apisSucceeded),
+      doisResolved,
+      apiProvenance,
+      uniqueVenuesCount: allVenues.size,
+      uniqueVenuesSample: Array.from(allVenues).slice(0, 20),
+    };
+  };
 
   const makeDoiTask = (doi: string, timeoutCap: number) => async () => {
     if (performance.now() >= deadline) return;
@@ -841,9 +922,8 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
 
       const combined = [title, abstractText].filter(Boolean).join('. ').trim();
       if (combined.length < 25) return;
-      apisSucceeded.add('Crossref DOI');
       doisResolved++;
-      pushSource({
+      recordHit('Crossref', {
         id: `live-doi-${doi.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
         title: title || `DOI ${doi}`,
         authors,
@@ -870,14 +950,13 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
       if (!r.ok) return;
       const j = await r.json();
       const items = j?.message?.items || [];
-      if (items.length > 0) apisSucceeded.add('Crossref');
       for (const it of items) {
         const title = cleanSnippet(it.title?.[0] || '');
         const abs = cleanSnippet(it.abstract || '');
         const pub = cleanSnippet(it['container-title']?.[0] || 'Crossref Journal');
         const combined = [title, pub, abs].filter(Boolean).join('. ').trim();
         if (combined.length < 30) continue;
-        pushSource({
+        recordHit('Crossref', {
           id: `live-cr-${String(it.DOI || title).replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 44)}`,
           title: title || 'Crossref Publication',
           authors:
@@ -909,14 +988,13 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
       if (!r.ok) return;
       const j = await r.json();
       const items = j?.results || [];
-      if (items.length > 0) apisSucceeded.add('DOAJ');
       for (const it of items) {
         const b = it.bibjson || {};
         const title = cleanSnippet(b.title || 'DOAJ Article');
         const abs = cleanSnippet(b.abstract || '');
         const combined = [title, abs].filter(Boolean).join('. ').trim();
         if (combined.length < 40) continue;
-        pushSource({
+        recordHit('DOAJ', {
           id: `live-doaj-${String(it.id).slice(0, 32)}`,
           title,
           authors:
@@ -948,14 +1026,13 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
       if (!r.ok) return;
       const j = await r.json();
       const items = j?.resultList?.result || [];
-      if (items.length > 0) apisSucceeded.add('Europe PMC');
       for (const it of items) {
         const title = cleanSnippet(it.title || 'Europe PMC Record');
         const abs = cleanSnippet(it.abstractText || '');
         const combined = [title, abs].filter(Boolean).join('. ').trim();
         if (combined.length < 40) continue;
         const pub = cleanSnippet(it.journalInfo?.journal?.title || it.journalTitle || 'Europe PMC');
-        pushSource({
+        recordHit('Europe PMC', {
           id: `live-epmc-${String(it.id || it.pmid || title).replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 36)}`,
           title,
           authors: cleanSnippet(it.authorString || 'Europe PMC Authors'),
@@ -985,7 +1062,6 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
       if (!r.ok) return;
       const j = await r.json();
       const items = j?.results || [];
-      if (items.length > 0) apisSucceeded.add('OpenAIRE Graph');
       for (const it of items) {
         const title = cleanSnippet(it.mainTitle || 'OpenAIRE Research Product');
         const desc = cleanSnippet(
@@ -999,7 +1075,7 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
         const firstInst = Array.isArray(it.instances) ? it.instances[0] : undefined;
         const isNonPub =
           it.type !== 'publication' || firstInst?.refereed === 'nonPeerReviewed';
-        pushSource({
+        recordHit('OpenAIRE Graph', {
           id: `live-oaire-${String(it.id || title).replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 40)}`,
           title,
           authors:
@@ -1020,17 +1096,28 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
     } catch {}
   };
 
-  const makeWikiTask = (lang: 'id' | 'en', project: 'wikipedia' | 'wikibooks', q: string, timeoutCap: number) => async () => {
+  const makeWikiTask = (
+    lang: 'id' | 'en',
+    project: 'wikipedia' | 'wikibooks' | 'wikisource' | 'wikiversity',
+    q: string,
+    timeoutCap: number
+  ) => async () => {
     if (performance.now() >= deadline) return;
-    const shortQ = q.split(/\s+/).slice(0, project === 'wikibooks' ? 3 : 4).join(' ');
-    const isBooks = project === 'wikibooks';
-    const exchars = isBooks ? 7000 : 9000;
+    const shortQ = q.split(/\s+/).slice(0, project === 'wikipedia' ? 4 : 3).join(' ');
+    const exchars = project === 'wikipedia' ? 9000 : 6500;
+    const labelMap: Record<typeof project, string> = {
+      wikipedia: `Wikipedia ${lang.toUpperCase()}`,
+      wikibooks: `Wikibooks ${lang.toUpperCase()}`,
+      wikisource: `Wikisource ${lang.toUpperCase()}`,
+      wikiversity: `Wikiversity ${lang.toUpperCase()}`,
+    };
+    const label = labelMap[project];
     try {
       const base = `https://${lang}.${project}.org/w/api.php`;
       const sr = await fetch(
         `${base}?action=query&list=search&srsearch=${encodeURIComponent(
           shortQ
-        )}&srlimit=${isBooks ? 2 : 3}&format=json&origin=*`,
+        )}&srlimit=${project === 'wikipedia' ? 3 : 2}&format=json&origin=*`,
         { signal: AbortSignal.timeout(remainingTimeout(timeoutCap)) }
       );
       if (!sr.ok || performance.now() >= deadline) return;
@@ -1050,16 +1137,14 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
         title?: string;
         extract?: string;
       }>;
-      const label = `${isBooks ? 'Wikibooks' : 'Wikipedia'} ${lang.toUpperCase()}`;
-      if (pages.length > 0) apisSucceeded.add(label);
       for (const p of pages) {
         const ext = cleanSnippet(p.extract || '');
         if (ext.length < 40 || !p.title) continue;
-        pushSource({
-          id: `live-${isBooks ? 'wikibooks' : 'wiki'}-${lang}-${p.pageid}`,
+        recordHit(label, {
+          id: `live-${project}-${lang}-${p.pageid}`,
           title: cleanSnippet(p.title),
           authors: `${label} Contributors`,
-          publication: `${isBooks ? 'Wikibooks' : 'Wikipedia'} (${lang.toUpperCase()})`,
+          publication: `${label} Open Corpus`,
           year: 2025,
           url: `https://${lang}.${project}.org/wiki/${encodeURIComponent(
             p.title.replace(/ /g, '_')
@@ -1087,25 +1172,17 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
     wave1Tasks.push(makeWikiTask('id', 'wikipedia', wq, 3200), makeWikiTask('en', 'wikipedia', wq, 3200));
   }
 
-  await runWithConcurrency(wave1Tasks, 16, deadline);
+  await runWithConcurrency(wave1Tasks, 20, deadline);
 
   if (onPartial && sourceMap.size > 0) {
-    onPartial({
-      sources: Array.from(sourceMap.values()),
-      apisSucceeded: Array.from(apisSucceeded),
-      doisResolved,
-    });
+    onPartial(buildResult());
   }
 
   if (performance.now() >= deadline - 600) {
-    return {
-      sources: Array.from(sourceMap.values()),
-      apisSucceeded: Array.from(apisSucceeded),
-      doisResolved,
-    };
+    return buildResult();
   }
 
-  // WAVE 2 (Deep Multi-Region Sweep, strictly bounded by remaining budget <= 9s total)
+  // WAVE 2 (Deep Multi-Region Sweep across 19 Federated APIs, strictly bounded <= 9s total)
   const wave2Tasks: Array<() => Promise<void>> = [];
   for (const doi of dois.slice(4, 18)) {
     wave2Tasks.push(makeDoiTask(doi, 3800));
@@ -1123,45 +1200,106 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
     wave2Tasks.push(makeOpenAireTask(q, 3800));
   }
 
-  // DataCite, HAL Archive, OpenAlex, PLOS & PubMed
+  // DataCite, ERIC (1,200+ Journals) & Internet Archive Scholar (40M+ Items)
   for (const q of interleavedQueries.slice(0, 6)) {
-    wave2Tasks.push(async () => {
-      if (performance.now() >= deadline) return;
-      try {
-        const r = await fetch(
-          `https://api.datacite.org/dois?query=${encodeURIComponent(q.slice(0, 90))}&page[size]=6`,
-          { signal: AbortSignal.timeout(remainingTimeout(3600)) }
-        );
-        if (!r.ok) return;
-        const j = await r.json();
-        const items = j?.data || [];
-        if (items.length > 0) apisSucceeded.add('DataCite');
-        for (const d of items) {
-          const attr = d.attributes || {};
-          const title = cleanSnippet(attr.titles?.[0]?.title || 'DataCite Work');
-          const desc = cleanSnippet(attr.descriptions?.[0]?.description || '');
-          const combined = [title, desc].filter(Boolean).join('. ').trim();
-          if (combined.length < 40) continue;
-          pushSource({
-            id: `live-dc-${String(d.id).replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 42)}`,
-            title,
-            authors:
-              (attr.creators || [])
-                .slice(0, 3)
-                .map((c: { name?: string }) => c.name)
-                .filter(Boolean)
-                .join(', ') || 'DataCite Authors',
-            publication: cleanSnippet(attr.publisher || 'DataCite Repository'),
-            year: Number(attr.publicationYear) || 2024,
-            url: attr.url || `https://doi.org/${d.id}`,
-            doi: d.id,
-            category: 'student_papers',
-            repository: 'DataCite Live',
-            text: combined.slice(0, 3500),
-          });
-        }
-      } catch {}
-    });
+    wave2Tasks.push(
+      async () => {
+        if (performance.now() >= deadline) return;
+        try {
+          const r = await fetch(
+            `https://api.datacite.org/dois?query=${encodeURIComponent(q.slice(0, 90))}&page[size]=6`,
+            { signal: AbortSignal.timeout(remainingTimeout(3600)) }
+          );
+          if (!r.ok) return;
+          const j = await r.json();
+          const items = j?.data || [];
+          for (const d of items) {
+            const attr = d.attributes || {};
+            const title = cleanSnippet(attr.titles?.[0]?.title || 'DataCite Work');
+            const desc = cleanSnippet(attr.descriptions?.[0]?.description || '');
+            const combined = [title, desc].filter(Boolean).join('. ').trim();
+            if (combined.length < 40) continue;
+            recordHit('DataCite', {
+              id: `live-dc-${String(d.id).replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 42)}`,
+              title,
+              authors:
+                (attr.creators || [])
+                  .slice(0, 3)
+                  .map((c: { name?: string }) => c.name)
+                  .filter(Boolean)
+                  .join(', ') || 'DataCite Authors',
+              publication: cleanSnippet(attr.publisher || 'DataCite Repository'),
+              year: Number(attr.publicationYear) || 2024,
+              url: attr.url || `https://doi.org/${d.id}`,
+              doi: d.id,
+              category: 'student_papers',
+              repository: 'DataCite Live',
+              text: combined.slice(0, 3500),
+            });
+          }
+        } catch {}
+      },
+      async () => {
+        if (performance.now() >= deadline) return;
+        try {
+          const r = await fetch(
+            `https://api.ies.ed.gov/eric/?search=${encodeURIComponent(q.slice(0, 90))}&rows=6&format=json`,
+            { signal: AbortSignal.timeout(remainingTimeout(3600)) }
+          );
+          if (!r.ok) return;
+          const j = await r.json();
+          const docs = j?.response?.docs || [];
+          for (const d of docs) {
+            const title = cleanSnippet(d.title || 'ERIC Record');
+            const desc = cleanSnippet(d.description || '');
+            const combined = [title, desc].filter(Boolean).join('. ').trim();
+            if (combined.length < 40) continue;
+            recordHit('ERIC', {
+              id: `live-eric-${String(d.id || title).replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 36)}`,
+              title,
+              authors: Array.isArray(d.author) ? d.author.slice(0, 3).join(', ') : cleanSnippet(d.author || 'ERIC Authors'),
+              publication: cleanSnippet(d.source || 'ERIC Education Database'),
+              year: Number(d.publicationdateyear) || 2024,
+              url: d.url || `https://eric.ed.gov/?id=${encodeURIComponent(String(d.id || ''))}`,
+              category: 'publications',
+              repository: 'ERIC Live (1,200+ Journals)',
+              text: combined.slice(0, 3500),
+            });
+          }
+        } catch {}
+      },
+      async () => {
+        if (performance.now() >= deadline) return;
+        try {
+          const r = await fetch(
+            `https://archive.org/advancedsearch.php?q=${encodeURIComponent(
+              q.slice(0, 85)
+            )}&fl[]=identifier,title,description,year,creator&rows=5&output=json`,
+            { signal: AbortSignal.timeout(remainingTimeout(3600)) }
+          );
+          if (!r.ok) return;
+          const j = await r.json();
+          const docs = j?.response?.docs || [];
+          for (const d of docs) {
+            const title = cleanSnippet(Array.isArray(d.title) ? d.title[0] : d.title || '');
+            const desc = cleanSnippet(Array.isArray(d.description) ? d.description[0] : d.description || '');
+            const combined = [title, desc].filter(Boolean).join('. ').trim();
+            if (combined.length < 40 || !d.identifier) continue;
+            recordHit('Internet Archive', {
+              id: `live-ia-${String(d.identifier).replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 40)}`,
+              title: title || 'Internet Archive Item',
+              authors: Array.isArray(d.creator) ? d.creator.slice(0, 2).join(', ') : cleanSnippet(d.creator || 'Internet Archive'),
+              publication: 'Internet Archive Scholarly Collection',
+              year: Number(d.year) || 2023,
+              url: `https://archive.org/details/${encodeURIComponent(String(d.identifier))}`,
+              category: 'internet',
+              repository: 'Internet Archive Live (40M+)',
+              text: combined.slice(0, 3500),
+            });
+          }
+        } catch {}
+      }
+    );
   }
 
   for (const q of interleavedQueries.slice(0, 4)) {
@@ -1193,7 +1331,7 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
             const combined = [title, abs].filter(Boolean).join('. ').trim();
             if (combined.length < 35) continue;
             added++;
-            pushSource({
+            recordHit('OpenAlex', {
               id: `live-oa-${String(it.id || added).split('/').pop()}`,
               title,
               authors:
@@ -1213,7 +1351,6 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
               text: combined.slice(0, 3500),
             });
           }
-          if (added > 0) apisSucceeded.add('OpenAlex');
         } catch {}
       },
       async () => {
@@ -1228,13 +1365,12 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
           if (!r.ok) return;
           const j = await r.json();
           const docs = j?.response?.docs || [];
-          if (docs.length > 0) apisSucceeded.add('HAL Archive');
           for (const d of docs) {
             const title = cleanSnippet(Array.isArray(d.title_s) ? d.title_s[0] : d.title_s || '');
             const abs = cleanSnippet(Array.isArray(d.abstract_s) ? d.abstract_s[0] : d.abstract_s);
             const combined = [title, abs].filter(Boolean).join('. ').trim();
             if (combined.length < 40) continue;
-            pushSource({
+            recordHit('HAL Archive', {
               id: `live-hal-${String(d.docid)}`,
               title: title || 'HAL Paper',
               authors: (d.authFullName_s || []).slice(0, 3).join(', ') || 'HAL Authors',
@@ -1260,11 +1396,10 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
           if (!r.ok) return;
           const j = await r.json();
           const docs = j?.response?.docs || [];
-          if (docs.length > 0) apisSucceeded.add('PLOS');
           for (const d of docs) {
             const abs = cleanSnippet(Array.isArray(d.abstract) ? d.abstract.join(' ') : d.abstract);
             if (abs.length < 40) continue;
-            pushSource({
+            recordHit('PLOS', {
               id: `live-plos-${String(d.id).replace(/[^a-zA-Z0-9_-]/g, '-')}`,
               title: cleanSnippet(d.title_display || 'PLOS Article'),
               authors: (d.author_display || []).slice(0, 3).join(', ') || 'PLOS Authors',
@@ -1283,51 +1418,93 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
   }
 
   for (const q of bodyOrInterleaved.slice(0, 3)) {
-    wave2Tasks.push(async () => {
-      if (performance.now() >= deadline) return;
-      try {
-        const sr = await fetch(
-          `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=4&term=${encodeURIComponent(
-            q.slice(0, 80)
-          )}`,
-          { signal: AbortSignal.timeout(remainingTimeout(3400)) }
-        );
-        if (!sr.ok || performance.now() >= deadline) return;
-        const sj = await sr.json();
-        const ids: string[] = sj?.esearchresult?.idlist || [];
-        if (!ids.length) return;
-        const sm = await fetch(
-          `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&retmode=json&id=${ids.join(',')}`,
-          { signal: AbortSignal.timeout(remainingTimeout(3400)) }
-        );
-        if (!sm.ok) return;
-        const smj = await sm.json();
-        apisSucceeded.add('PubMed');
-        for (const pmid of ids) {
-          const rec = smj?.result?.[pmid];
-          if (!rec?.title) continue;
-          pushSource({
-            id: `live-pm-${pmid}`,
-            title: cleanSnippet(rec.title),
-            authors:
-              (rec.authors || [])
-                .slice(0, 3)
-                .map((a: { name?: string }) => a.name)
-                .filter(Boolean)
-                .join(', ') || 'PubMed Authors',
-            publication: cleanSnippet(rec.fulljournalname || rec.source || 'PubMed MEDLINE'),
-            year: Number(String(rec.pubdate || '2024').slice(0, 4)) || 2024,
-            url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
-            category: 'publications',
-            repository: 'PubMed / MEDLINE Live',
-            text: cleanSnippet(`${rec.title} ${rec.fulljournalname || ''}`),
-          });
-        }
-      } catch {}
-    });
+    wave2Tasks.push(
+      async () => {
+        if (performance.now() >= deadline) return;
+        try {
+          const sr = await fetch(
+            `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=4&term=${encodeURIComponent(
+              q.slice(0, 80)
+            )}`,
+            { signal: AbortSignal.timeout(remainingTimeout(3400)) }
+          );
+          if (!sr.ok || performance.now() >= deadline) return;
+          const sj = await sr.json();
+          const ids: string[] = sj?.esearchresult?.idlist || [];
+          if (!ids.length) return;
+          const sm = await fetch(
+            `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&retmode=json&id=${ids.join(',')}`,
+            { signal: AbortSignal.timeout(remainingTimeout(3400)) }
+          );
+          if (!sm.ok) return;
+          const smj = await sm.json();
+          for (const pmid of ids) {
+            const rec = smj?.result?.[pmid];
+            if (!rec?.title) continue;
+            recordHit('PubMed', {
+              id: `live-pm-${pmid}`,
+              title: cleanSnippet(rec.title),
+              authors:
+                (rec.authors || [])
+                  .slice(0, 3)
+                  .map((a: { name?: string }) => a.name)
+                  .filter(Boolean)
+                  .join(', ') || 'PubMed Authors',
+              publication: cleanSnippet(rec.fulljournalname || rec.source || 'PubMed MEDLINE'),
+              year: Number(String(rec.pubdate || '2024').slice(0, 4)) || 2024,
+              url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
+              category: 'publications',
+              repository: 'PubMed / MEDLINE Live',
+              text: cleanSnippet(`${rec.title} ${rec.fulljournalname || ''}`),
+            });
+          }
+        } catch {}
+      },
+      async () => {
+        if (performance.now() >= deadline) return;
+        try {
+          const sr = await fetch(
+            `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pmc&retmode=json&retmax=4&term=${encodeURIComponent(
+              q.slice(0, 80)
+            )}`,
+            { signal: AbortSignal.timeout(remainingTimeout(3400)) }
+          );
+          if (!sr.ok || performance.now() >= deadline) return;
+          const sj = await sr.json();
+          const ids: string[] = sj?.esearchresult?.idlist || [];
+          if (!ids.length) return;
+          const sm = await fetch(
+            `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pmc&retmode=json&id=${ids.join(',')}`,
+            { signal: AbortSignal.timeout(remainingTimeout(3400)) }
+          );
+          if (!sm.ok) return;
+          const smj = await sm.json();
+          for (const pmcid of ids) {
+            const rec = smj?.result?.[pmcid];
+            if (!rec?.title) continue;
+            recordHit('PubMed Central', {
+              id: `live-pmc-${pmcid}`,
+              title: cleanSnippet(rec.title),
+              authors:
+                (rec.authors || [])
+                  .slice(0, 3)
+                  .map((a: { name?: string }) => a.name)
+                  .filter(Boolean)
+                  .join(', ') || 'PMC Authors',
+              publication: cleanSnippet(rec.fulljournalname || rec.source || 'PubMed Central'),
+              year: Number(String(rec.pubdate || '2024').slice(0, 4)) || 2024,
+              url: `https://pmc.ncbi.nlm.nih.gov/articles/PMC${pmcid}/`,
+              category: 'publications',
+              repository: 'PubMed Central Live (10M+)',
+              text: cleanSnippet(`${rec.title} ${rec.fulljournalname || ''}`),
+            });
+          }
+        } catch {}
+      }
+    );
   }
 
-  // Remaining Wikipedia ID/EN concept queries & Wikibooks ID/EN
+  // Remaining Wikipedia ID/EN, Wikibooks ID/EN, Wikisource ID/EN & Wikiversity EN queries
   const w2Wiki = Array.from(
     new Set([...conceptQueries.slice(3), ...bodyOrInterleaved.slice(2, 6)])
   )
@@ -1336,17 +1513,19 @@ export async function fetchLiveSourcesDirectlyFromBrowser(
   for (const wq of w2Wiki) {
     wave2Tasks.push(makeWikiTask('id', 'wikipedia', wq, 3500), makeWikiTask('en', 'wikipedia', wq, 3500));
   }
-  for (const cq of (conceptQueries.length > 0 ? conceptQueries : bodyOrInterleaved).slice(0, 4)) {
-    wave2Tasks.push(makeWikiTask('id', 'wikibooks', cq, 3400), makeWikiTask('en', 'wikibooks', cq, 3400));
+  for (const cq of (conceptQueries.length > 0 ? conceptQueries : bodyOrInterleaved).slice(0, 3)) {
+    wave2Tasks.push(
+      makeWikiTask('id', 'wikibooks', cq, 3400),
+      makeWikiTask('en', 'wikibooks', cq, 3400),
+      makeWikiTask('id', 'wikisource', cq, 3400),
+      makeWikiTask('en', 'wikisource', cq, 3400),
+      makeWikiTask('en', 'wikiversity', cq, 3400)
+    );
   }
 
-  await runWithConcurrency(wave2Tasks, 16, deadline);
+  await runWithConcurrency(wave2Tasks, 20, deadline);
 
-  return {
-    sources: Array.from(sourceMap.values()),
-    apisSucceeded: Array.from(apisSucceeded),
-    doisResolved,
-  };
+  return buildResult();
 }
 
 function crc32Browser(bytes: Uint8Array): number {

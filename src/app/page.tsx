@@ -277,7 +277,7 @@ export default function HomePage() {
                         {t.landing.aiLabel}
                       </span>
                       <span className="cw-mono text-sm font-bold text-[var(--cw-corpus-ink)]">
-                        {livePreviewAudit.stylometry.turnitinAiIndicator}
+                        {Math.round(livePreviewAudit.stylometry.overallAiPercent)}%
                       </span>
                     </div>
                     <div className="space-y-1.5">

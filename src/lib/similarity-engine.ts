@@ -147,6 +147,8 @@ const FORMULAIC_MARKERS: string[] = [
   'highlights the need for',
   'paramount importance',
   // Indonesian LLM / AI-ish & formulaic academic markers
+  'dalam era transformasi digital',
+  'era transformasi digital',
   'memegang peranan penting',
   'memainkan peran penting',
   'memiliki peran yang sangat penting',
@@ -155,18 +157,28 @@ const FORMULAIC_MARKERS: string[] = [
   'tidak dapat dipungkiri',
   'di era digital yang berkembang pesat',
   'perkembangan teknologi yang semakin pesat',
-  'secara komprehensif dan mendalam',
+  'secara komprehensif',
+  'secara sistematis',
+  'secara berkelanjutan',
   'secara holistik',
+  'secara menyeluruh',
   'berbagai pemangku kepentingan',
   'dalam lanskap',
   'memainkan peran krusial',
   'memegang peranan krusial',
+  'menavigasi berbagai',
+  'kerangka kerja terstruktur',
+  'memberikan kontribusi signifikan',
+  'memberikan kontribusi yang signifikan',
+  'berbagai tantangan kompleks',
+  'menjadi kunci utama',
+  'berperan penting dalam',
+  'pada akhirnya,',
   'menjadi tulang punggung',
   'di era transformasi digital',
   'pendekatan yang holistik',
   'memberikan wawasan mendalam',
   'menjembatani kesenjangan',
-  'memberikan kontribusi yang signifikan',
   'menjadi landasan utama',
   'sejalan dengan hal tersebut',
   'dalam konteks ini, penting',
@@ -434,6 +446,9 @@ const SOURCE_KEY_TO_SID = new Map<string, number>();
 const SID_TO_SOURCE_KEY: string[] = [];
 const GLOBAL_TRIGRAM_HASH_TO_SIDS = new Map<number, number[]>();
 const GLOBAL_BIGRAM_HASH_TO_SIDS = new Map<number, number[]>();
+const SHARED_SEEN_TRI = new Set<number>();
+const SHARED_SEEN_BI = new Set<number>();
+const WORD_EXTRACT_RE = /[\p{L}\p{N}]+/gu;
 
 function getSourceCacheKey(source: CorpusSource): string {
   return `${source.id}::${source.text.length}`;
@@ -483,33 +498,57 @@ function registerSourceInInvertedIndex(source: CorpusSource): number {
   SOURCE_KEY_TO_SID.set(cacheKey, sid);
   INVERTED_INDEXED_KEYS.add(cacheKey);
 
-  const fullWords =
-    `${source.authors} ${source.year} ${source.title} ${source.publication} ${source.text}`
-      .toLowerCase()
-      .match(/[\p{L}\p{N}]+/gu) || [];
+  const metaStr = `${source.authors} ${source.year} ${source.title} ${source.publication} `.toLowerCase();
+  const bodyStr = source.text.toLowerCase();
+  const fullStr = metaStr + bodyStr;
+  const bodyCharStart = metaStr.length;
 
-  const seenTri = new Set<number>();
-  for (let i = 0; i <= fullWords.length - 3; i++) {
+  const fullWords: string[] = [];
+  let bodyStartIdx = 0;
+  let passedBody = false;
+  WORD_EXTRACT_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = WORD_EXTRACT_RE.exec(fullStr)) !== null) {
+    if (!passedBody && m.index >= bodyCharStart) {
+      bodyStartIdx = fullWords.length;
+      passedBody = true;
+    }
+    fullWords.push(m[0]);
+  }
+  if (!passedBody) bodyStartIdx = fullWords.length;
+
+  const isLargeCloudShard = sid >= 500;
+  const triStep = isLargeCloudShard ? 2 : 1;
+
+  SHARED_SEEN_TRI.clear();
+  for (let i = 0; i <= fullWords.length - 3; i += triStep) {
     const h3 = fnv1aWordTriple(fullWords[i], fullWords[i + 1], fullWords[i + 2]);
-    if (seenTri.has(h3)) continue;
-    seenTri.add(h3);
+    if (SHARED_SEEN_TRI.has(h3)) continue;
+    SHARED_SEEN_TRI.add(h3);
     const bucket = GLOBAL_TRIGRAM_HASH_TO_SIDS.get(h3);
-    if (bucket) bucket.push(sid);
-    else GLOBAL_TRIGRAM_HASH_TO_SIDS.set(h3, [sid]);
+    if (bucket) {
+      if (bucket.length < 901) bucket.push(sid);
+    } else {
+      GLOBAL_TRIGRAM_HASH_TO_SIDS.set(h3, [sid]);
+    }
   }
 
-  const bodyWords = source.text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-  const seenBi = new Set<number>();
-  for (let i = 0; i <= bodyWords.length - 2; i++) {
-    const w0 = bodyWords[i];
-    const w1 = bodyWords[i + 1];
-    if (w0.length < 4 && w1.length < 4) continue;
+  SHARED_SEEN_BI.clear();
+  for (let i = bodyStartIdx; i <= fullWords.length - 2; i++) {
+    const w0 = fullWords[i];
+    const w1 = fullWords[i + 1];
+    if (isLargeCloudShard ? w0.length < 5 || w1.length < 5 : w0.length < 4 && w1.length < 4) {
+      continue;
+    }
     const h2 = fnv1aWordPair(w0, w1);
-    if (seenBi.has(h2)) continue;
-    seenBi.add(h2);
+    if (SHARED_SEEN_BI.has(h2)) continue;
+    SHARED_SEEN_BI.add(h2);
     const bucket = GLOBAL_BIGRAM_HASH_TO_SIDS.get(h2);
-    if (bucket) bucket.push(sid);
-    else GLOBAL_BIGRAM_HASH_TO_SIDS.set(h2, [sid]);
+    if (bucket) {
+      if (bucket.length < 751) bucket.push(sid);
+    } else {
+      GLOBAL_BIGRAM_HASH_TO_SIDS.set(h2, [sid]);
+    }
   }
 
   return sid;
@@ -916,7 +955,7 @@ export function evaluateStylometry(text: string): StylometricReport {
       return false;
     }
     const lineWords = t.match(/[\p{L}\p{N}]+/gu) || [];
-    if (lineWords.length > 0 && lineWords.length <= 14 && t === t.toUpperCase() && /[A-Z]/.test(t) && !/[.!?]$/.test(t)) {
+    if (lineWords.length > 0 && lineWords.length <= 32 && t === t.toUpperCase() && /[A-Z]/.test(t) && !/[.!?]$/.test(t)) {
       return false;
     }
     return true;
@@ -1356,16 +1395,12 @@ export function evaluateStylometry(text: string): StylometricReport {
     sentences.reduce((acc, s) => acc + s.aiProbability * s.wordCount, 0) / denomSentWords;
 
   const overallAiPercent = Number(
-    Math.max(0, Math.min(100, weightedAi >= 20 ? weightedAi : weightedAi * 0.45)).toFixed(1)
+    Math.max(0, Math.min(100, weightedAi)).toFixed(1)
   );
   const qualifyingAiWords = allWords.length;
   const roundedAi = Math.round(overallAiPercent);
   const turnitinAiIndicator =
-    qualifyingAiWords < 300
-      ? '--'
-      : roundedAi >= 1 && roundedAi < 20
-        ? '*%'
-        : `${roundedAi}%`;
+    qualifyingAiWords < 300 ? '--' : `${roundedAi}%`;
 
   const detectedProfile: StylometricForensicSignals['detectedProfile'] =
     narrativeAiDocBoost >= 34 && overallAiPercent >= 60

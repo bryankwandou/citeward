@@ -116,6 +116,20 @@ async function main() {
     `[PASS] Full-AI Staccato Narrative Detection: AI=${staccatoAiAudit.stylometry.overallAiPercent}% (Indicator=${staccatoAiAudit.stylometry.turnitinAiIndicator}, Profile=${staccatoAiAudit.stylometry.forensicSignals?.detectedProfile}).`
   );
 
+  const indonesianAiEssay =
+    'Dalam era transformasi digital yang berkembang pesat, penerapan sistem kecerdasan buatan memainkan peran krusial dalam meningkatkan efisiensi evaluasi bisnis. Selain itu, para pemangku kepentingan di sektor teknologi finansial perlu menavigasi berbagai regulasi yang kompleks guna memastikan kepatuhan operasional secara menyeluruh. Lebih lanjut, hal ini menunjukkan bahwa integrasi arsitektur multi-agen mampu memberikan analisis komprehensif terhadap kelayakan model bisnis secara sistematis. Dengan demikian, penelitian ini bertujuan untuk merancang kerangka kerja terstruktur yang menggabungkan analisis pasar dan penilaian kepatuhan secara holistik. Oleh karena itu, pendekatan ini memberikan kontribusi signifikan bagi ekosistem industri secara berkelanjutan.\n\n'
+      .repeat(5);
+  const idAiAudit = runManuscriptAudit(indonesianAiEssay);
+  assert(
+    idAiAudit.stylometry.overallAiPercent >= 75 &&
+      idAiAudit.stylometry.turnitinAiIndicator === `${Math.round(idAiAudit.stylometry.overallAiPercent)}%` &&
+      !idAiAudit.stylometry.turnitinAiIndicator.includes('*'),
+    `Expected Indonesian AI essay >= 75% with numeric indicator (zero '*'), got ${idAiAudit.stylometry.overallAiPercent}% (${idAiAudit.stylometry.turnitinAiIndicator})`
+  );
+  console.log(
+    `[PASS] Indonesian Academic AI Detection (Zero Star Mask): AI=${idAiAudit.stylometry.overallAiPercent}% (Indicator=${idAiAudit.stylometry.turnitinAiIndicator}, Profile=${idAiAudit.stylometry.forensicSignals?.detectedProfile}).`
+  );
+
   console.log('=== 4. Verifying Homoglyph Trap & Natural Human Paraphraser (<5% Sim) ===');
   const spoofed = 'Digit\u0430l d\u043Ecuments\u200B \u0430re copied.';
   const manip = scanDocumentManipulations(spoofed);
@@ -456,8 +470,8 @@ async function main() {
   );
   const cloudMs = Math.round(performance.now() - tCloudStart);
   assert(
-    audit40k.overallSimilarityPercent === 41.8,
-    `Expected 41.8% parity against 40,000 cloud references, got ${audit40k.overallSimilarityPercent}%`
+    audit40k.overallSimilarityPercent === 41.8 && cloudMs < 9000,
+    `Expected 41.8% parity against 40,000 cloud references in < 9,000ms cold-index, got ${audit40k.overallSimilarityPercent}% in ${cloudMs}ms`
   );
   console.log(
     `[PASS] 40,000-Reference Sharded GitHub Cloud Corpus (16/16 SHA-256 verified, ${(manifest.gzipBytes / 1048576).toFixed(2)} MB gzipped) & Tier-A Inverted Index Audit verified (${audit40k.overallSimilarityPercent}% exact, ${cloudMs}ms cold-index).`

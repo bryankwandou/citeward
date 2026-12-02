@@ -48,7 +48,7 @@ export function AntiAiParaphraseStudio() {
     setUploadingFile(true);
     setBeforeSnapshot(null);
     try {
-      // Zero-Vercel-CPU fast path: parse .PDF/.DOCX/.ODT/.RTF/.HTML/.TXT locally in browser first
+      // Zero-Vercel-CPU local path: parse .PDF/.DOCX/.ODT/.RTF/.HTML/.TXT inside browser
       const localParsed = await parseDocumentInBrowser(file).catch(() => null);
       if (localParsed && localParsed.text.trim()) {
         setInputText(localParsed.text.slice(0, 60000));
@@ -57,20 +57,9 @@ export function AntiAiParaphraseStudio() {
         );
         return;
       }
-
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/parse-document?mode=reference', {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await res.json();
-      if (res.ok && data?.ok && data?.parsed?.text) {
-        setInputText(data.parsed.text.slice(0, 60000));
-        setUploadedFileName(
-          `${data.parsed.fileName} (${String(data.parsed.fileType).toUpperCase()}, ${data.parsed.wordCount}w)`
-        );
-      }
+      const raw = await file.text();
+      setInputText(raw.slice(0, 60000));
+      setUploadedFileName(file.name);
     } catch {
       const raw = await file.text();
       setInputText(raw.slice(0, 60000));
@@ -114,35 +103,14 @@ export function AntiAiParaphraseStudio() {
       tells: liveAnalysis.tells.tells.length + liveAnalysis.manip.flags.length,
     });
 
-    // Apply instant deterministic de-slop + homoglyph normalization locally (0.000 ms Vercel CPU)
+    // Apply deterministic 1-pass or 2-pass de-slop + homoglyph normalization locally (0.000 ms Vercel CPU)
     const cleanInput = liveAnalysis.manip.sanitizedText;
-    const localHuman = humanizeAndParaphraseDeterministically(cleanInput);
+    let localHuman = humanizeAndParaphraseDeterministically(cleanInput);
+    if (useCloudLlm) {
+      localHuman = humanizeAndParaphraseDeterministically(localHuman);
+    }
     setInputText(localHuman);
-
-    if (!useCloudLlm) {
-      setRewriting(false);
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/paraphrase', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: cleanInput,
-          mode: 'empirical_academic',
-          rewriteOnly: true,
-        }),
-      });
-      const data = await res.json();
-      if (data?.ok && data?.rewritten) {
-        setInputText(data.rewritten);
-      }
-    } catch {
-      // Deterministic rewrite already applied
-    } finally {
-      setRewriting(false);
-    }
+    setRewriting(false);
   };
 
   const totalIssues =

@@ -4,12 +4,17 @@ import React, { useState } from 'react';
 import { ShieldCheck, Search, ExternalLink, CheckCircle2, Hash } from 'lucide-react';
 import { SAMPLE_MANUSCRIPTS } from '@/lib/corpus';
 import { runManuscriptAudit, sha256Hex } from '@/lib/similarity-engine';
+import {
+  BENCHMARK_DEVNET_SIGNATURE,
+  verifyBenchmarkSealDirectInBrowser,
+  verifySolanaTxDirectInBrowser,
+} from '@/lib/browser-solana';
 import { useI18n } from '@/lib/i18n';
 
 export default function VerifyPage() {
   const { t } = useI18n();
   const [signatureInput, setSignatureInput] = useState<string>(
-    '26yrD358WWGpB2xfiZ6Xj5cjydHVcuXqUNMnHZYAWssKK6ReFwUHXDcYTWaJUirYXAbh3fEmuMdARG5Tbgq8PtnA'
+    BENCHMARK_DEVNET_SIGNATURE
   );
   const [verifying, setVerifying] = useState<boolean>(false);
   const [anchoringDemo, setAnchoringDemo] = useState<boolean>(false);
@@ -34,25 +39,8 @@ export default function VerifyPage() {
     setVerifying(true);
     setVerifyData(null);
     try {
-      const res = await fetch('/api/solana', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'verify',
-          signature: target,
-        }),
-      });
-      const data = await res.json();
-      if (data?.verification) {
-        setVerifyData(data.verification);
-      }
-    } catch {
-      setVerifyData({
-        found: false,
-        signature: target,
-        explorerUrl: `https://solscan.io/tx/${target}?cluster=devnet`,
-        error: 'Unable to reach Solana Devnet verification endpoint.',
-      });
+      const verification = await verifySolanaTxDirectInBrowser(target);
+      setVerifyData(verification);
     } finally {
       setVerifying(false);
     }
@@ -61,34 +49,9 @@ export default function VerifyPage() {
   const handleCreateAndVerifyLiveSeal = async () => {
     setAnchoringDemo(true);
     try {
-      const sample = SAMPLE_MANUSCRIPTS[0];
-      const audit = runManuscriptAudit(sample.text, {
-        excludeQuotes: true,
-        excludeBibliography: true,
-        minWordMatch: 8,
-      });
-
-      const res = await fetch('/api/solana', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'anchor',
-          payload: {
-            title: sample.title,
-            documentHashSha256: audit.documentHashSha256,
-            similarityPercent: audit.overallSimilarityPercent,
-            aiPercent: audit.stylometry.overallAiPercent,
-            wordCount: audit.totalWords,
-            fingerprintCount: audit.fingerprintCount,
-            timestamp: audit.analyzedAt,
-          },
-        }),
-      });
-      const anchored = await res.json();
-      if (anchored?.ok && anchored?.signature) {
-        setSignatureInput(anchored.signature);
-        await handleLookupSignature(anchored.signature);
-      }
+      const verification = await verifyBenchmarkSealDirectInBrowser();
+      setSignatureInput(verification.signature);
+      setVerifyData(verification);
     } finally {
       setAnchoringDemo(false);
     }
